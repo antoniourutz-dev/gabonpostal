@@ -1,3 +1,4 @@
+import { fitTextLines } from './layout';
 import type {
   DocumentBackground,
   DrawStrokeItem,
@@ -786,6 +787,27 @@ export function drawShapePrimitive(ctx: CanvasRenderingContext2D, item: ShapeIte
     ctx.stroke();
   }
 
+  if (item.photoSlot) {
+    // A picture icon marks each empty frame, independently of the UI language.
+    const size = Math.min(w, h) / 4;
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(size / 32, size / 32);
+    ctx.strokeStyle = '#67877c';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.roundRect(-15, -12, 30, 24, 4);
+    ctx.moveTo(-14, 8);
+    ctx.lineTo(-5, -1);
+    ctx.lineTo(1, 5);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(14, 8);
+    ctx.stroke();
+    ctx.fillStyle = '#67877c';
+    ctx.beginPath();
+    ctx.arc(5, -6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -869,11 +891,25 @@ export function drawTextPrimitive(
   }
 
   // Standard multi-line text with alignment & letter-spacing
-  const lines = textToDraw.split('\n');
+  const measure = (line: string) => Math.abs(item.letterSpacing) > 0.2
+    ? Array.from(line).reduce((sum, ch) => sum + ctx.measureText(ch).width + item.letterSpacing, -item.letterSpacing)
+    : ctx.measureText(line).width;
+  // Measure the full text so the typewriter animation does not change size as it plays.
+  const layout = fitTextLines(rawText, item, measure);
+  let remaining = visibleChars;
+  const lines = layout.lines.map(line => {
+    const visible = line.slice(0, Math.max(0, remaining));
+    remaining -= line.length + 1;
+    return visible;
+  });
   const lineStep = item.fontSize * (item.lineHeight || 1.2);
   const startY = item.height / 2 - ((lines.length - 1) * lineStep) / 2;
   ctx.textAlign = item.align || 'center';
   const anchorX = item.align === 'left' ? 0 : item.align === 'right' ? item.width : item.width / 2;
+
+  ctx.translate(anchorX, item.height / 2);
+  ctx.scale(layout.scale, layout.scale);
+  ctx.translate(-anchorX, -item.height / 2);
 
   lines.forEach((line, idx) => {
     const ly = startY + idx * lineStep;
@@ -1010,8 +1046,8 @@ export function drawPhotoPrimitive(
     } else {
       drawH = drawW / imgAspect;
     }
-    const dx = (w - drawW) / 2 + (item.cropX || 0) * w;
-    const dy = topOffset + (effH - drawH) / 2 + (item.cropY || 0) * effH;
+    const dx = (w - drawW) * (0.5 - (item.cropX || 0));
+    const dy = topOffset + (effH - drawH) * (0.5 - (item.cropY || 0));
     ctx.drawImage(img, dx, dy, drawW, drawH);
     ctx.filter = 'none';
   } else {

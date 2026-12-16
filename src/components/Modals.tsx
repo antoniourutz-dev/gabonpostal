@@ -104,7 +104,7 @@ export function PreviewModal({ doc, onClose }: PreviewModalProps) {
         style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
       >
         <div
-          className="px-5 py-3 flex items-center justify-between border-b"
+          className="px-3 py-3 flex flex-wrap items-center justify-between border-b gap-2"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex items-center gap-3">
@@ -183,6 +183,18 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
   const [lastResult, setLastResult] = useState<{ blob: Blob; filename: string; sizeKb: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const fields = doc.items.filter(item => item.type === 'text' && item.visible && !item.locked);
+  const [field, setField] = useState('');
+  const [lines, setLines] = useState('');
+  const messages = lines.split('\n').map(s => s.trim()).filter(Boolean);
+  const invalidSeries = format === 'pdf' && !!field && (!messages.length || messages.length > 30);
+  const printLabels = {
+    es: ['Personalizar en serie', 'Una sola postal', 'Sustituye el texto elegido con una dedicatoria por línea. Cada una se imprimirá en una página A5.', 'páginas'],
+    eu: ['Sorta pertsonalizatu', 'Postal bakarra', 'Idatzi mezu bat lerro bakoitzean aukeratutako testuaren ordez. Mezu bakoitza A5 orri batean inprimatuko da.', 'orrialde'],
+    en: ['Personalize a set', 'Single card', 'Replace the selected text with one message per line. Each card prints on a separate A5 page.', 'pages'],
+  }[lang];
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const safeBaseName = (doc.name || 'gabon-studio-postal')
     .toLowerCase()
     .replace(/[^a-z0-9-_]+/g, '-')
@@ -198,7 +210,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
     try {
       let blob: Blob;
-      let ext: string = format;
+      const ext: string = format;
 
       if (format === 'png' || format === 'jpeg') {
         blob = await exportStaticImage(doc, {
@@ -210,7 +222,9 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
         });
         setProgress(100);
       } else if (format === 'pdf') {
-        blob = await exportPrintablePdf(doc, 0);
+        blob = await exportPrintablePdf(doc, 0, field ? {
+          field, messages, signal: controller.signal, progress: setProgress,
+        } : undefined);
         setProgress(100);
       } else if (format === 'gif') {
         blob = await exportAnimatedGif(doc, {
@@ -232,6 +246,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
         });
       }
 
+      controller.signal.throwIfAborted();
       const filename = `${safeBaseName}.${ext}`;
       downloadBlob(blob, filename);
       setLastResult({ blob, filename, sizeKb: Math.max(1, Math.round(blob.size / 1024)) });
@@ -247,7 +262,6 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
   const handleCancel = () => {
     abortRef.current?.abort();
-    setExporting(false);
   };
 
   const handleShare = async () => {
@@ -258,7 +272,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
   const formatCards: Array<{ id: ExportFormat; label: string; desc: string; disabled?: boolean }> = [
     { id: 'png', label: 'PNG', desc: 'Alta nitidez · Transparencia opcional' },
     { id: 'jpeg', label: 'JPEG', desc: 'Ligero para enviar por mensajería' },
-    { id: 'gif', label: 'GIF Animado', desc: 'Animación y partículas en Web Worker' },
+    { id: 'gif', label: 'GIF Animado', desc: 'Animación sin sonido' },
     { id: 'webm', label: 'Vídeo WebM', desc: caps.canWebm ? 'Animación + audio real' : 'No soportado', disabled: !caps.canWebm },
     { id: 'mp4', label: 'Vídeo MP4', desc: caps.canMp4 ? 'Codificador nativo disponible' : 'Requiere códec MP4 nativo', disabled: !caps.canMp4 },
     { id: 'pdf', label: 'PDF Impresión', desc: 'Listo para imprimir en A5' },
@@ -274,7 +288,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
     >
       <div
-        className="w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[92dvh] rounded-2xl border shadow-2xl overflow-y-auto"
         style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
       >
         <div
@@ -300,7 +314,13 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                 key={fc.id}
                 type="button"
                 disabled={fc.disabled || exporting}
-                onClick={() => setFormat(fc.id)}
+                aria-pressed={format === fc.id}
+                onClick={() => {
+                  setFormat(fc.id);
+                  setLastResult(null);
+                  setErrorMsg(null);
+                  if (['gif', 'webm', 'mp4'].includes(fc.id)) setScale(Math.min(scale, 2));
+                }}
                 className={`p-3 rounded-xl border text-left transition-colors ${
                   format === fc.id
                     ? 'border-[#C9A24D] bg-[#C9A24D]/15'
@@ -315,8 +335,31 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
             ))}
           </div>
 
-          {/* Options */}
-          <div className="grid grid-cols-2 gap-4 text-xs">
+          {format === 'pdf' && fields.length > 0 && (
+            <div className="space-y-3 text-sm">
+              <label className="block font-semibold">{printLabels[0]}
+                <select value={field} disabled={exporting} onChange={event => {
+                  setField(event.target.value);
+                  setLastResult(null);
+                }} className="block mt-2 w-full border rounded-lg p-2 font-normal bg-transparent">
+                  <option value="">{printLabels[1]}</option>
+                  {fields.map((item, index) => <option key={item.id} value={item.id}>
+                    {index + 1} · {item.type === 'text' ? item.text : item.name}
+                  </option>)}
+                </select>
+              </label>
+              {field && <label className="block">{printLabels[2]}
+                <textarea rows={4} disabled={exporting} value={lines} placeholder={'Ane\nMikel\nAmaya'}
+                  onChange={event => { setLines(event.target.value); setLastResult(null); }}
+                  className="block mt-2 mb-1 w-full border rounded-lg p-2 bg-transparent" />
+                <span aria-live="polite" className={invalidSeries ? 'text-red-600' : ''}>
+                  {messages.length} / 30 {printLabels[3]}
+                </span>
+              </label>}
+            </div>
+          )}
+
+          {format !== 'pdf' && <div className="grid grid-cols-2 gap-4 text-xs">
             <label className="space-y-1.5">
               <span className="font-semibold block">Resolución</span>
               <select
@@ -326,8 +369,8 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                 className="w-full px-2.5 py-2 rounded-lg border bg-transparent"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
-                <option value={1}>Estándar ({doc.width}×{doc.height})</option>
-                <option value={2}>Alta resolución 2x ({doc.width * 2}×{doc.height * 2})</option>
+                <option value={1}>{format === 'gif' ? '540 px' : isAnimated ? '75%' : `1× (${doc.width}×${doc.height})`}</option>
+                <option value={2}>{format === 'gif' ? '720 px' : isAnimated ? '100%' : `2× (${doc.width * 2}×${doc.height * 2})`}</option>
                 {!isAnimated && <option value={3}>Ultra impresión 3x</option>}
               </select>
             </label>
@@ -349,7 +392,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                   <option value={30}>30 segundos</option>
                 </select>
               </label>
-            ) : (
+            ) : format === 'jpeg' && (
               <label className="space-y-1.5">
                 <span className="font-semibold block">Calidad ({Math.round(quality * 100)}%)</span>
                 <input
@@ -362,7 +405,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                 />
               </label>
             )}
-          </div>
+          </div>}
 
           {format === 'png' && (
             <label className="flex items-center justify-between text-xs cursor-pointer">
@@ -451,8 +494,9 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                 </button>
                 <button
                   type="button"
+                  disabled={invalidSeries}
                   onClick={handleStartExport}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white shadow-md"
+                  className="disabled:opacity-50 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white shadow-md"
                   style={{ backgroundColor: 'var(--accent-primary)' }}
                 >
                   <Download className="w-4 h-4" />
@@ -480,8 +524,8 @@ interface ProjectsModalProps {
   onDuplicateProject: (id: string) => void;
   onRenameProject: (id: string, name: string) => void;
   onDeleteProject: (id: string) => void;
-  onExportCurrentJson: () => void;
-  onImportProjectJson: (jsonText: string) => void;
+  onExportProject: (id: string) => Promise<void>;
+  onImportProjectJson: (jsonText: string) => Promise<void>;
 }
 
 export function ProjectsModal({
@@ -493,7 +537,7 @@ export function ProjectsModal({
   onDuplicateProject,
   onRenameProject,
   onDeleteProject,
-  onExportCurrentJson,
+  onExportProject,
   onImportProjectJson,
 }: ProjectsModalProps) {
   const t = TRANSLATIONS[lang];
@@ -501,12 +545,15 @@ export function ProjectsModal({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editVal, setEditVal] = useState('');
 
+  const [fileError, setFileError] = useState(false);
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    onImportProjectJson(text);
     e.target.value = '';
+    if (!file) return;
+    try {
+      setFileError(false);
+      await onImportProjectJson(await file.text());
+    } catch { setFileError(true); }
   };
 
   return (
@@ -521,7 +568,7 @@ export function ProjectsModal({
         style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
       >
         <div
-          className="px-5 py-4 flex items-center justify-between gap-4 border-b"
+          className="px-4 py-4 flex flex-wrap items-center justify-between gap-2 border-b"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex items-center gap-2.5">
@@ -541,14 +588,6 @@ export function ProjectsModal({
             </button>
             <button
               type="button"
-              onClick={onExportCurrentJson}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-black/5 hover:bg-black/10"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              {t.exportProjectJson}
-            </button>
-            <button
-              type="button"
               onClick={onClose}
               aria-label="Cerrar proyectos"
               className="p-1.5 rounded-lg hover:bg-black/10"
@@ -558,6 +597,9 @@ export function ProjectsModal({
           </div>
         </div>
 
+        {fileError && <p role="alert" className="px-5 py-3 text-red-600">
+          {{ es: 'Revisa el archivo de la postal y vuelve a intentarlo.', eu: 'Egiaztatu fitxategia eta saiatu berriro.', en: 'Check the project file and try again.' }[lang]}
+        </p>}
         <div className="flex-1 overflow-y-auto p-5">
           {projects.length === 0 ? (
             <div className="py-16 text-center text-sm opacity-65">{t.projectsEmpty}</div>
@@ -624,6 +666,14 @@ export function ProjectsModal({
                         {t.open}
                       </button>
                       <div className="flex items-center gap-1">
+                        <button type="button" className="p-1 rounded hover:bg-black/10"
+                          title={t.exportProjectJson} aria-label={`${t.exportProjectJson} · ${p.name}`}
+                          onClick={async () => {
+                            setFileError(false);
+                            try { await onExportProject(p.id); } catch { setFileError(true); }
+                          }}>
+                          <FileDown className="w-4 h-4" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -645,7 +695,9 @@ export function ProjectsModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteProject(p.id)}
+                          onClick={() => {
+                            if (window.confirm(`${t.delete} · ${p.name}?`)) onDeleteProject(p.id);
+                          }}
                           aria-label={`Eliminar ${p.name}`}
                           className="p-1 rounded text-red-600 hover:bg-red-500/15"
                         >

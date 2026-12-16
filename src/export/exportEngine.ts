@@ -1,4 +1,3 @@
-import { jsPDF } from 'jspdf';
 import type { ProjectDocument } from '../types/document';
 import { renderDocumentToCanvas, sharedImageCache } from '../engine/renderer';
 import { audioEngine } from '../audio/audioEngine';
@@ -63,17 +62,21 @@ export async function exportStaticImage(
   });
 }
 
-export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0): Promise<Blob> {
-  await sharedImageCache.preloadDocument(doc);
+export interface PrintSeries {
+  field: string;
+  messages: string[];
+  signal: AbortSignal;
+  progress: (percent: number) => void;
+}
+
+export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0, series?: PrintSeries): Promise<Blob> {
+  const [{ jsPDF }] = await Promise.all([import('jspdf'), sharedImageCache.preloadDocument(doc)]);
   const canvas = document.createElement('canvas');
   const scale = 2;
   canvas.width = doc.width * scale;
   canvas.height = doc.height * scale;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(scale, scale);
-  renderDocumentToCanvas(ctx, doc, timeSec, { isPlaying: timeSec > 0 });
-
-  const imgData = canvas.toDataURL('image/jpeg', 0.94);
   const orientation = doc.width >= doc.height ? 'landscape' : 'portrait';
   const pdf = new jsPDF({
     orientation,
@@ -85,7 +88,21 @@ export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0): Pro
   const ratio = Math.min((pageW - 10) / doc.width, (pageH - 10) / doc.height);
   const drawW = doc.width * ratio;
   const drawH = doc.height * ratio;
-  pdf.addImage(imgData, 'JPEG', (pageW - drawW) / 2, (pageH - drawH) / 2, drawW, drawH);
+  const pages = series?.messages.length ?? 1;
+  for (let i = 0; i < pages; i++) {
+    series?.signal.throwIfAborted();
+    if (i) pdf.addPage('a5', orientation);
+    const page = series ? {
+      ...doc,
+      items: doc.items.map(item => item.type === 'text' && item.id === series.field
+        ? { ...item, text: series.messages[i] } : item),
+    } : doc;
+    renderDocumentToCanvas(ctx, page, timeSec, { isPlaying: timeSec > 0 });
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG',
+      (pageW - drawW) / 2, (pageH - drawH) / 2, drawW, drawH, 'card-' + i);
+    series?.progress(Math.round(100 * (i + 1) / pages));
+    if (i + 1 < pages) await new Promise(resolve => setTimeout(resolve, 0));
+  }
   return pdf.output('blob');
 }
 
@@ -100,6 +117,7 @@ export async function exportAnimatedGif(
   }
 ): Promise<Blob> {
   await sharedImageCache.preloadDocument(doc);
+  options.signal?.throwIfAborted();
   const scale = Math.min(1, options.maxWidth / doc.width);
   const w = Math.max(160, Math.round(doc.width * scale));
   const h = Math.max(120, Math.round(doc.height * scale));
@@ -130,29 +148,25 @@ export async function exportAnimatedGif(
       reject(new Error(err.message || 'Error en codificador GIF'));
     };
 
+    let frameIdx = 0;
     worker.onmessage = (e: MessageEvent<{ type: string; progress?: number; bytes?: ArrayBuffer }>) => {
-      if (e.data.type === 'ready') {
-        // Pump frames sequentially to keep memory low
-        let frameIdx = 0;
-        const pumpNext = () => {
-          if (options.signal?.aborted) return;
-          if (frameIdx >= totalFrames) {
-            worker.postMessage({ type: 'finish' });
-            return;
-          }
-          const t = (frameIdx / totalFrames) * options.duration;
-          ctx.save();
+      // Only render after the worker acknowledges its last frame, even on slow devices.
+      if (e.data.type === 'ready' || e.data.type === 'progress') {
+        if (typeof e.data.progress === 'number') options.onProgress(e.data.progress);
+        if (options.signal?.aborted) return;
+        if (frameIdx >= totalFrames) {
+          worker.postMessage({ type: 'finish' });
+          return;
+        }
+        try {
           ctx.setTransform(scale, 0, 0, scale, 0, 0);
-          renderDocumentToCanvas(ctx, doc, t, { isPlaying: true });
-          ctx.restore();
+          renderDocumentToCanvas(ctx, doc, frameIdx / options.fps, { isPlaying: true });
           const rgba = ctx.getImageData(0, 0, w, h).data;
-          worker.postMessage({ type: 'frame', index: frameIdx, rgba }, [rgba.buffer]);
-          frameIdx++;
-          window.setTimeout(pumpNext, 0);
-        };
-        pumpNext();
-      } else if (e.data.type === 'progress' && typeof e.data.progress === 'number') {
-        options.onProgress(e.data.progress);
+          worker.postMessage({ type: 'frame', index: frameIdx++, rgba }, [rgba.buffer]);
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
       } else if (e.data.type === 'done' && e.data.bytes) {
         const blob = new Blob([e.data.bytes], { type: 'image/gif' });
         cleanup();
@@ -193,6 +207,7 @@ export async function exportVideoClip(
   canvas.height = Math.round(doc.height * options.scale);
   const ctx = canvas.getContext('2d')!;
 
+  options.signal?.throwIfAborted();
   const videoStream = canvas.captureStream(options.fps);
   const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
@@ -217,14 +232,23 @@ export async function exportVideoClip(
 
     const abortHandler = () => {
       cancelAnimationFrame(rafId);
+      tracks.forEach(track => track.stop());
       audioEngine.stopAll();
       if (recorder.state !== 'inactive') recorder.stop();
       reject(new DOMException('Exportación cancelada', 'AbortError'));
     };
 
+    if (options.signal?.aborted) return abortHandler();
     options.signal?.addEventListener('abort', abortHandler, { once: true });
 
+    recorder.onerror = () => {
+      cancelAnimationFrame(rafId);
+      tracks.forEach(track => track.stop());
+      audioEngine.stopAll();
+      reject(new Error('No se pudo grabar el vídeo.'));
+    };
     recorder.onstop = () => {
+      tracks.forEach(track => track.stop());
       audioEngine.stopAll();
       if (options.signal?.aborted) return;
       options.onProgress(100);

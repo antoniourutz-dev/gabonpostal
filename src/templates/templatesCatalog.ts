@@ -1,3 +1,5 @@
+import { scenes, type Scene } from './illustrations';
+import type { Language } from '../types/document';
 import {
   createDefaultAnimation,
   createEmptyDocument,
@@ -36,7 +38,7 @@ export interface TemplateDefinition {
   accentColor: string;
   previewBg: string;
   featured?: boolean;
-  build: () => ProjectDocument;
+  build: (lang?: Language) => ProjectDocument;
 }
 
 export const TEMPLATE_CATEGORIES: { id: TemplateCategory; es: string; eu: string; en: string }[] = [
@@ -235,7 +237,108 @@ function buildPixelTreeItems(): CanvasItem[] {
   return cells;
 }
 
+// Each line remains an independent layer. Coordinates are centers on a 1200 × 900 page.
+function lettering(text: string, cx: number, cy: number, width: number, size: number,
+  fontFamily: string, fill: string, letterSpacing = 0, fontWeight: TextItem['fontWeight'] = '400') {
+  const height = Math.round(size * 1.15);
+  return textItem(text, cx - width / 2, cy - height / 2, width, height,
+    { fontFamily, fontSize: size, fill, letterSpacing, fontWeight });
+}
+
+function illustrated(scene: Scene, category: TemplateCategory, color: string,
+  compose: (lang: Language) => CanvasItem[], snow = 0): TemplateDefinition {
+  const names = scenes[scene];
+  return {
+    id: 'illustration_' + scene, name: names.es, nameEu: names.eu, nameEn: names.en,
+    category, categoryLabel: TEMPLATE_CATEGORIES.find(c => c.id === category)!.es,
+    previewBg: color, accentColor: color, featured: true,
+    build: (lang = 'es') => makeDoc(names[lang], {
+      kind: 'solid', color, color2: color, texture: 'none', textureOpacity: 0, angle: 0, scene,
+    }, compose(lang), { snow, goldParticles: 0, bokehLights: 0 }),
+  };
+}
+
+const holiday = { es: ['Feliz', 'Navidad'], eu: ['Gabon', 'Zoriontsuak'], en: ['Merry', 'Christmas'] };
+const love = { es: 'CON TODO MI CARIÑO', eu: 'MAITASUN OSOZ', en: 'WITH ALL MY LOVE' };
+const year = { es: 'Y PRÓSPERO AÑO NUEVO', eu: 'ETA URTE BERRI ON', en: 'AND A HAPPY NEW YEAR' };
+const cream = '#fff6db';
+const gilded = '#ffdb91';
+const sparkle = (x: number, y: number, fill: string) => shapeItem('star', 'Estrella', x - 24, y - 24, 48, 48, {
+  fill, animation: { ...createDefaultAnimation(), type: 'sparkleTwinkle', intensity: 0.6 },
+});
+
+const paintedCollection = [
+  illustrated('holly', 'elegante', '#971624', lang => [
+    lettering(holiday[lang][0], 590, 322, 660, 186, 'Great Vibes', cream),
+    lettering(holiday[lang][1], 590, 508, 840, lang === 'es' ? 209 : 170, 'Great Vibes', cream),
+    lettering(year[lang], 600, 674, 830, 34, 'Montserrat', gilded, 7, '700'),
+  ]),
+  illustrated('snowman', 'divertida', '#c4e5f5', lang => [
+    lettering({ es: '¡Felices', eu: 'Jai', en: 'Happy' }[lang], 322, 282, 572, 135, 'Fredoka', '#114866', 0, '700'),
+    lettering({ es: 'Fiestas!', eu: 'zoriontsuak!', en: 'Holidays!' }[lang], 326, 411, 595,
+      lang === 'es' ? 150 : lang === 'eu' ? 96 : 128, 'Fredoka', '#c32c39', 0, '700'),
+    lettering({ es: 'Un abrazo gigante', eu: 'Besarkada handi bat', en: 'A big hug for you' }[lang],
+      322, 550, 525, 62, 'Caveat', '#164365', 0, '700'),
+  ], 0.27),
+  illustrated('bethlehem', 'belen', '#0b1939', lang => [
+    lettering({ es: 'NOCHE DE', eu: 'ERREGE', en: 'THREE KINGS' }[lang], 600, 294, 830, 49, 'Montserrat', gilded, 14),
+    lettering({ es: 'Reyes', eu: 'Gaua', en: 'Night' }[lang], 590, 434, 875, 196, 'Great Vibes', cream),
+    sparkle(955, 272, gilded),
+  ]),
+  illustrated('spruce', 'acuarela', '#fff2de', lang => [
+    lettering(holiday[lang][0], 328, 300, 540, 147, 'Cormorant Garamond', '#18503b', 0, '700'),
+    lettering(holiday[lang][1], 325, 443, 580, lang === 'es' ? 132 : 100, 'Cormorant Garamond', '#18503b', 0, '700'),
+    lettering(love[lang], 320, 586, 530, 29, 'Montserrat', '#a32831', 5, '700'),
+  ]),
+  illustrated('gabon', 'vasca', '#ffe6c1', () => [
+    lettering('Gabon', 343, 132, 565, 115, 'Fraunces', '#1d4739', 0, '700'),
+    lettering('Zoriontsuak', 347, 247, 582, 108, 'Caveat', '#a42e24', 0, '700'),
+    sparkle(203, 361, '#c69238'),
+  ], 0.12),
+  illustrated('sled', 'divertida', '#008b96', lang => [
+    lettering({ es: '¡Feliz Navidad!', eu: 'Eguberri on!', en: 'Happy holidays!' }[lang],
+      600, 183, 846, 131, 'Chewy', cream),
+    sparkle(148, 295, gilded), sparkle(1020, 266, cream),
+  ], 0.31),
+  illustrated('deer', 'elegante', '#053622', lang => [
+    lettering(holiday[lang][0].toUpperCase(), 600, 241, 770, 57, 'Montserrat', gilded, 17),
+    lettering(holiday[lang][1], 600, 395, 965, 145, 'Cinzel Decorative', cream, 0, '700'),
+    lettering(year[lang], 600, 553, 840, 35, 'Montserrat', gilded, 8),
+  ]),
+  illustrated('cookies', 'fotografica', '#ffedb2', lang => [
+    shapeItem('circle', 'Foto', 212, 277, 350, 350, {
+      fill: '#fff9e7', stroke: '#c5342b', strokeWidth: 9, photoSlot: 'circle',
+    }),
+    lettering(holiday[lang][0], 780, 335, 399, 112, 'Lobster', '#ad272a'),
+    lettering(holiday[lang][1], 780, 450, 413, 109, 'Lobster', '#ad272a'),
+    lettering(love[lang], 780, 563, 410, 31, 'Fredoka', '#155641', 3, '700'),
+  ]),
+  illustrated('road', 'vintage', '#fce8c6', lang => [
+    lettering({ es: 'Volvemos', eu: 'Etxera', en: 'Driving' }[lang], 600, 168, 798, 129, 'Pacifico', '#b52a25'),
+    lettering({ es: 'A CASA POR NAVIDAD', eu: 'GABONETAN', en: 'HOME FOR CHRISTMAS' }[lang],
+      602, 336, 790, 47, 'Montserrat', '#174338', 8, '700'),
+    sparkle(600, 436, '#a97d31'),
+  ], 0.08),
+  illustrated('newyear', 'elegante', '#0b0c14', lang => [
+    lettering({ es: 'FELIZ AÑO NUEVO', eu: 'URTE BERRI ON', en: 'HAPPY NEW YEAR' }[lang],
+      600, 312, 756, 45, 'Montserrat', gilded, 10),
+    lettering(String(new Date().getFullYear() + 1), 600, 488, 930, 232, 'Bodoni Moda', cream),
+    sparkle(600, 668, gilded),
+  ]),
+  illustrated('santa', 'vintage', '#ff9fa4', () => [0, 1, 2].map(n => ({
+    ...lettering(n === 2 ? 'Ho!' : 'Ho', 227 + n * 39, 193 + n * 163, 415, 180, 'Fraunces', '#af1526', 0, '700'),
+    rotation: -12, animation: { ...createDefaultAnimation(), type: 'bounce' as const, intensity: 0.38, startTime: 0.25 * n },
+  }))),
+  illustrated('aurora', 'nordica', '#0c3852', lang => [
+    lettering(lang === 'en' ? 'Season’s Greetings' : 'Zorionak', 600, 297, 1030,
+      lang === 'en' ? 126 : 200, 'Great Vibes', cream),
+    lettering(lang === 'en' ? year.en : year.eu, 600, 440, 880, 43, 'Montserrat', cream, 9),
+    sparkle(610, 106, gilded),
+  ], 0.23),
+];
+
 export const TEMPLATES_CATALOG: TemplateDefinition[] = [
+  ...paintedCollection,
   // 1-2. NAVIDAD VASCA
   {
     id: 'tpl_vasca_olentzero',
@@ -1118,14 +1221,10 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
         [
           svgItem('frame_gold_deco', 'Marco dorado', 38, 38, 1124, 824),
           shapeItem('circle', 'Espacio para tu foto (añade en Fotos)', 165, 225, 390, 390, {
+            photoSlot: 'circle',
             fill: '#FAF5E8',
             stroke: '#DFC075',
             strokeWidth: 10,
-          }),
-          textItem('Añade tu foto\nen el panel Fotos', 205, 375, 310, 90, {
-            fontFamily: 'Plus Jakarta Sans',
-            fontSize: 26,
-            fill: '#4D5E57',
           }),
           svgItem('bow_velvet', 'Lazo de la bola', 285, 140, 150, 110),
           textItem('¡Feliz\nNavidad!', 625, 250, 460, 180, {
@@ -1135,7 +1234,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             textEffect: 'gold',
             align: 'left',
           }),
-          textItem('Nuestros mejores momentos de este año, compartidos contigo.', 630, 465, 440, 120, {
+          textItem('Nuestros mejores momentos del año, compartidos contigo.', 630, 465, 440, 120, {
             fontFamily: 'Lora',
             fontSize: 26,
             fill: '#F2EFE9',
@@ -1683,6 +1782,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             rotation: -4,
           }),
           shapeItem('rect', 'Espacio foto 1', 148, 195, 324, 315, {
+            photoSlot: 'none',
             fill: '#E6ECE9',
             cornerRadius: 4,
             rotation: -4,
@@ -1695,6 +1795,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             rotation: 3,
           }),
           shapeItem('rect', 'Espacio foto 2', 548, 205, 324, 315, {
+            photoSlot: 'none',
             fill: '#E8E2DA',
             cornerRadius: 4,
             rotation: 3,

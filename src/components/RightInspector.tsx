@@ -1,3 +1,4 @@
+import { Personalize } from './Personalize';
 import { useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
@@ -121,6 +122,7 @@ export function RightInspector({
       <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
         {!item ? (
           <div className="space-y-3 text-xs">
+            <Personalize doc={doc} lang={lang} onUpdateDocument={onUpdateDocument} />
             <div className="font-semibold">Resumen de la composición</div>
             <div className="grid grid-cols-2 gap-2 font-mono-tabular">
               <div className="p-2 rounded-lg bg-black/5">
@@ -651,6 +653,19 @@ export function RightInspector({
                   onChange={(e) => patchItem({ cropZoom: Number(e.target.value) / 10 } as Partial<CanvasItem>)}
                   className="w-full studio-range"
                 />
+
+                {(['cropX', 'cropY'] as const).map(axis => (
+                  <label key={axis} className="block">
+                    <span>{lang === 'es' ? 'Encuadre' : lang === 'eu' ? 'Enkoadraketa' : 'Crop'} {axis.slice(-1)}</span>
+                    <input type="range" min={-50} max={50} value={Math.round(item[axis] * 100)}
+                      onChange={event => patchItem({ [axis]: Number(event.target.value) / 100 })}
+                      className="w-full studio-range mt-2" />
+                  </label>
+                ))}
+                <button className="w-full py-2 bg-black/5 rounded-lg"
+                  onClick={() => patchItem({ cropX: 0, cropY: 0, cropZoom: 1 })}>
+                  {lang === 'es' ? 'Centrar y ajustar' : lang === 'eu' ? 'Erdiratu' : 'Reset crop'}
+                </button>
 
                 <label className="flex justify-between">
                   <span>Brillo</span>

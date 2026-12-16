@@ -1,3 +1,4 @@
+import { sceneUrl } from '../templates/illustrations';
 import type { CanvasItem, ProjectDocument } from '../types/document';
 import { buildAssetDataUrl, getAssetById } from '../assets/svgLibrary';
 import { evaluateAnimationAtTime } from './animationEngine';
@@ -54,6 +55,17 @@ export class ImageAssetCache {
 
   async preloadDocument(doc: ProjectDocument): Promise<void> {
     const promises: Promise<void>[] = [];
+    const scene = sceneUrl(doc.background.scene);
+    if (scene) promises.push(this.loadAsync(scene, scene));
+    if (typeof document !== 'undefined' && document.fonts) {
+      const fonts = new Set(doc.items.flatMap(item => item.type === 'text'
+        ? [`${item.fontStyle} ${item.fontWeight} 40px "${item.fontFamily}"`] : []));
+      for (const font of fonts) {
+        if (!document.fonts.check(font)) {
+          promises.push(document.fonts.load(font).then(() => undefined, () => undefined));
+        }
+      }
+    }
     for (const item of doc.items) {
       if (item.type === 'svg') {
         const asset = getAssetById(item.assetId);
@@ -237,13 +249,48 @@ export function renderSingleItem(
   ctx.restore();
 }
 
+const softEdges = new WeakMap<CachedDrawable, HTMLCanvasElement>();
+
+export function renderBackground(ctx: CanvasRenderingContext2D, doc: ProjectDocument, options: RenderOptions = {}) {
+  const { width, height, background } = doc;
+  drawBackground(ctx, width, height, background, options.transparentBg);
+  const src = sceneUrl(background.scene);
+  if (!src || options.transparentBg) return;
+  const image = (options.imageCache || sharedImageCache).getSync(src);
+  if (image) {
+    const scale = Math.min(width / image.width, height / image.height);
+    // Keep the entire painting behind its lettering when switching aspect ratio.
+    // Extend its colors to the page edges with a soft, cached backdrop.
+    if (Math.abs(width / height - image.width / image.height) > 0.02) {
+      let backdrop = softEdges.get(image);
+      if (!backdrop) {
+        backdrop = document.createElement('canvas');
+        backdrop.width = 120;
+        backdrop.height = 90;
+        const b = backdrop.getContext('2d')!;
+        b.filter = 'blur(6px)';
+        b.drawImage(image, -15, -12, 150, 114);
+        softEdges.set(image, backdrop);
+      }
+      const cover = Math.max(width / 120, height / 90);
+      ctx.drawImage(backdrop, (width - cover * 120) / 2, (height - cover * 90) / 2, cover * 120, cover * 90);
+    }
+    const w = image.width * scale, h = image.height * scale;
+    if (Math.abs(width / height - image.width / image.height) <= 0.02) {
+      ctx.drawImage(image, 0, 0, width, height);
+    } else {
+      ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+    }
+  }
+}
+
 export function renderDocumentToCanvas(
   ctx: CanvasRenderingContext2D,
   doc: ProjectDocument,
   timeSec: number,
   options: RenderOptions = {}
 ) {
-  drawBackground(ctx, doc.width, doc.height, doc.background, options.transparentBg);
+  renderBackground(ctx, doc, options);
 
   for (const item of doc.items) {
     renderSingleItem(ctx, item, doc, timeSec, options);

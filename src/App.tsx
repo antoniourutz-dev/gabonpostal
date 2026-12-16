@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crown,
   Download,
   Eye,
   FolderOpen,
-  Home,
+  Smile,
+  Moon,
+  Sun,
+  CheckCheck,
   LayoutGrid,
   Maximize2,
   PanelRight,
@@ -12,11 +15,8 @@ import {
   Redo2,
   Save,
   SlidersHorizontal,
-  Sparkles,
   Undo2,
   UserRound,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import {
   createDefaultAnimation,
@@ -42,7 +42,6 @@ import {
   alignSelectedItems,
   commitHistory,
   createHistory,
-  deserializeProject,
   distributeSelectedItems,
   duplicateSelectedItems,
   groupSelectedItems,
@@ -69,26 +68,38 @@ import {
   listStoredProjects,
   loadProjectFromDb,
   renameProjectInDb,
-  saveProjectToDb,
 } from './storage/projectDb';
-import { downloadBlob, generateProjectThumbnail } from './export/exportEngine';
+import { importProjectFile, exportProjectFile } from './storage/portableProject';
+import { useLocalDraft } from './storage/useLocalDraft';
+import { KidsTools } from './components/Personalize';
+import { placePhoto } from './engine/layout';
+import { downloadBlob } from './export/exportEngine';
 import { audioEngine } from './audio/audioEngine';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { CanvasStage, type BrushSettings } from './components/CanvasStage';
-import { LeftToolPanel } from './components/LeftToolPanel';
-import { RightInspector } from './components/RightInspector';
-import { BottomTimelinePanel } from './components/BottomTimelinePanel';
+import type { BrushSettings } from './components/CanvasStage';
 import { ExportModal, PreviewModal, ProjectsModal } from './components/Modals';
+
+const CanvasStage = lazy(() => import('./components/CanvasStage').then(module => ({ default: module.CanvasStage })));
+const LeftToolPanel = lazy(() => import('./components/LeftToolPanel').then(module => ({ default: module.LeftToolPanel })));
+const RightInspector = lazy(() => import('./components/RightInspector').then(module => ({ default: module.RightInspector })));
+const BottomTimelinePanel = lazy(() => import('./components/BottomTimelinePanel').then(module => ({ default: module.BottomTimelinePanel })));
 
 export default function App() {
   const autostart =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1';
 
   const [view, setView] = useState<'welcome' | 'editor'>(autostart ? 'editor' : 'welcome');
-  const [lang, setLang] = useState<Language>('es');
-  const [theme, setTheme] = useState<StudioTheme>('magic');
+  const [kids, setKids] = useState(false);
+  const [lang, setLang] = useState<Language>(() => {
+    try { const l = localStorage.getItem('gabon_language'); if (l === 'en' || l === 'eu') return l; } catch {}
+    return 'es';
+  });
+  const [theme, setTheme] = useState<StudioTheme>(() => {
+    try { if (localStorage.getItem('gabon_theme') === 'elegant') return 'elegant'; } catch {}
+    return 'magic';
+  });
   const [history, setHistory] = useState<HistoryState>(() =>
-    createHistory(TEMPLATES_CATALOG[0].build())
+    createHistory(TEMPLATES_CATALOG[0].build(lang))
   );
 
   const doc = history.present;
@@ -110,7 +121,9 @@ export default function App() {
   const [timeSec, setTimeSec] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [shakeBoost, setShakeBoost] = useState<number>(0);
-  const [saveFeedback, setSaveFeedback] = useState<boolean>(false);
+  const modeLabel = kids
+    ? { es: 'Editor completo', eu: 'Editore osoa', en: 'Full editor' }[lang]
+    : { es: 'Modo peques', eu: 'Haurrentzat', en: 'Kids mode' }[lang];
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('gabon_favorites') || '["char_olentzero","tree_classic_fir","star_bethlehem"]');
@@ -145,7 +158,12 @@ export default function App() {
   // Apply Elegant vs Magic visual theme class on root html element
   useEffect(() => {
     document.documentElement.classList.toggle('theme-elegant', theme === 'elegant');
-  }, [theme]);
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem('gabon_language', lang);
+      localStorage.setItem('gabon_theme', theme);
+    } catch { /* Continue without persisting UI preferences. */ }
+  }, [theme, lang]);
 
   // Load saved projects metadata from IndexedDB on startup
   const refreshProjects = useCallback(async () => {
@@ -157,24 +175,7 @@ export default function App() {
     refreshProjects();
   }, [refreshProjects]);
 
-  // Auto-save debounced into IndexedDB while in editor
-  const autoSaveTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (view !== 'editor') return;
-    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = window.setTimeout(async () => {
-      try {
-        const thumb = generateProjectThumbnail(doc);
-        await saveProjectToDb(doc, thumb);
-        refreshProjects();
-      } catch {
-        // Ignore silent autosave failure in private mode
-      }
-    }, 1800);
-    return () => {
-      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [doc, view, refreshProjects]);
+  const { status, save } = useLocalDraft(doc, view === 'editor' && !showProjects, refreshProjects);
 
   // Common Animation Clock loop
   const playStartRef = useRef<number>(0);
@@ -224,6 +225,11 @@ export default function App() {
 
   const loadNewDocument = useCallback((newDoc: ProjectDocument, initialTab?: EditorToolTab, initialMode?: ActiveCanvasMode) => {
     setHistory(createHistory(newDoc));
+    setShowGrid(false);
+    setBottomPanelOpen(false);
+    setRightInspectorOpen(window.innerWidth >= 1200);
+    setElemCategoryPreset('all');
+    setShakeBoost(0);
     setSelectedIds([]);
     setTimeSec(0);
     setIsPlaying(false);
@@ -232,21 +238,25 @@ export default function App() {
       if (typeof window === 'undefined' || window.innerWidth >= 1024) {
         setLeftDrawerOpen(true);
       } else {
-        setLeftDrawerOpen(false);
+        setLeftDrawerOpen(initialTab === 'photos');
       }
     }
     setActiveMode(initialMode || 'select');
+    window.scrollTo(0, 0);
     setView('editor');
   }, []);
 
+  const goHome = async () => {
+    setIsPlaying(false);
+    if (await save()) {
+      setKids(false);
+      setView('welcome');
+    }
+  };
+
   const handleManualSave = useCallback(async () => {
-    const thumb = generateProjectThumbnail(doc);
-    await saveProjectToDb(doc, thumb);
-    await refreshProjects();
-    audioEngine.playUiSfx('chime', doc.audio.sfxEnabled);
-    setSaveFeedback(true);
-    window.setTimeout(() => setSaveFeedback(false), 1800);
-  }, [doc, refreshProjects]);
+    if (await save()) audioEngine.playUiSfx('chime', doc.audio.sfxEnabled);
+  }, [save, doc.audio.sfxEnabled]);
 
   const handleUndo = useCallback(() => {
     setHistory((h) => undoHistory(h));
@@ -260,47 +270,35 @@ export default function App() {
 
   const handleDuplicate = useCallback(() => {
     if (selectedIds.length === 0) return;
-    let created: string[] = [];
-    updateDoc((prev) => {
-      const res = duplicateSelectedItems(prev.items, selectedIds);
-      created = res.newIds;
-      return { ...prev, items: res.items };
-    });
-    setSelectedIds(created);
-  }, [selectedIds, updateDoc]);
+    const result = duplicateSelectedItems(doc.items, selectedIds);
+    updateDoc(prev => ({ ...prev, items: result.items }));
+    setSelectedIds(result.newIds);
+  }, [doc.items, selectedIds, updateDoc]);
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedIds.length === 0) return;
     const set = new Set(selectedIds);
     updateDoc((prev) => ({
       ...prev,
-      items: prev.items.filter((i) => !set.has(i.id)),
+      items: prev.items.filter((i) => i.locked || !set.has(i.id)),
     }));
     setSelectedIds([]);
   }, [selectedIds, updateDoc]);
 
+  const workspace = useRef<HTMLDivElement>(null);
   const handleFitZoom = useCallback(() => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    let availW: number;
-    let availH: number;
-    if (w >= 1024) {
-      availW = w - (leftDrawerOpen ? 366 : 78) - (rightInspectorOpen ? 268 : 0) - 96;
-      availH = h - 52 - (bottomPanelOpen ? 224 : 40) - 104;
-    } else if (w >= 768) {
-      availW = w - 78 - 52;
-      availH = h - 52 - (bottomPanelOpen ? 224 : 40) - 82;
-    } else {
-      availW = w - 24;
-      availH = h - 52 - 56 - 28;
-    }
-    const fit = Math.min(availW / doc.width, availH / doc.height, 1.15);
-    setZoom(Math.max(0.22, Number(fit.toFixed(2))));
-  }, [leftDrawerOpen, rightInspectorOpen, bottomPanelOpen, doc.width, doc.height]);
+    const area = workspace.current;
+    if (!area) return;
+    const compact = area.clientWidth < 550;
+    const availableWidth = area.clientWidth - (compact ? 24 : 72);
+    const availableHeight = area.clientHeight - (kids || window.innerWidth < 768 ? 78 : 134);
+    const fit = Math.min(availableWidth / doc.width, availableHeight / doc.height, 1.15);
+    setZoom(Math.max(0.08, Math.floor(fit * 100) / 100));
+  }, [kids, doc.width, doc.height]);
 
   // Global keyboard shortcuts inside Editor (including arrow nudging & 0 fit zoom)
   useEffect(() => {
-    if (view !== 'editor') return;
+    if (view !== 'editor' || showPreview || showExport || showProjects) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -349,7 +347,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    view,
+    view, showPreview, showExport, showProjects,
     handleUndo,
     handleRedo,
     handleDuplicate,
@@ -397,7 +395,7 @@ export default function App() {
     updateDoc((prev) => ({ ...prev, items: [...prev.items, item] }));
     setSelectedIds([item.id]);
     setActiveMode('select');
-    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    if (!kids && window.innerWidth >= 1024) {
       setRightInspectorOpen(true);
     } else if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setLeftDrawerOpen(false);
@@ -441,11 +439,19 @@ export default function App() {
     updateDoc((prev) => ({ ...prev, items: [...prev.items, item] }));
     setSelectedIds([item.id]);
     setActiveMode('select');
-    setRightInspectorOpen(true);
+    if (window.innerWidth < 1024) setLeftDrawerOpen(false);
+    setRightInspectorOpen(!kids && window.innerWidth >= 1024);
     audioEngine.playUiSfx('click', doc.audio.sfxEnabled);
   };
 
   const handleAddPhoto = (assetKey: string, dataUrl: string, mask: PhotoMaskType, name = 'Fotografía') => {
+    const elf = doc.items.find(item => item.type === 'svg' && item.assetId === 'char_face_elf_frame' && !item.facePhotoKey);
+    if (elf && !doc.items.some(item => item.type === 'shape' && item.photoSlot)) {
+      updateDoc(prev => ({ ...prev, items: prev.items.map(it => it.id === elf.id ? { ...it, facePhotoKey: dataUrl } : it) }));
+      setSelectedIds([elf.id]);
+      if (window.innerWidth < 1024) setLeftDrawerOpen(false);
+      return;
+    }
     const size = 340;
     const photo: PhotoItem = {
       id: `pho_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
@@ -474,10 +480,11 @@ export default function App() {
       filters: { brightness: 0, contrast: 0, saturation: 0, grayscale: false, sepia: false },
       animation: createDefaultAnimation(),
     };
-    updateDoc((prev) => ({ ...prev, items: [...prev.items, photo] }));
+    updateDoc((prev) => ({ ...prev, items: placePhoto(prev.items, photo, selectedIds) }));
     setSelectedIds([photo.id]);
     setActiveMode('select');
-    setRightInspectorOpen(true);
+    if (window.innerWidth < 1024) setLeftDrawerOpen(false);
+    setRightInspectorOpen(!kids && window.innerWidth >= 1024);
     audioEngine.playUiSfx('chime', doc.audio.sfxEnabled);
   };
 
@@ -494,6 +501,7 @@ export default function App() {
         name: `Marco foto ${i + 1}`,
         type: 'shape',
         shapeKind: 'rect',
+        photoSlot: 'none',
         x: 90 + i * (cellW + gap),
         y: startY,
         width: cellW,
@@ -515,7 +523,7 @@ export default function App() {
     updateDoc((prev) => ({ ...prev, items: [...prev.items, ...frames] }));
   };
 
-  const handleLaunchWorkshop = (w: 'tree' | 'snowman' | 'snowglobe' | 'surprise' | 'crafts') => {
+  const handleLaunchWorkshop = async (w: 'tree' | 'snowman' | 'snowglobe' | 'surprise' | 'crafts') => {
     const builders = {
       tree: createTreeWorkshopDoc,
       snowman: createSnowmanWorkshopDoc,
@@ -523,6 +531,7 @@ export default function App() {
       surprise: createSurpriseGiftWorkshopDoc,
       crafts: createCraftsWorkshopDoc,
     };
+    if (view === 'editor' && !(await save())) return;
     loadNewDocument(builders[w](), w === 'crafts' ? 'frames' : 'elements', 'select');
     audioEngine.playUiSfx('magic', true);
   };
@@ -559,13 +568,6 @@ export default function App() {
     setIsPlaying(true);
   };
 
-  useEffect(() => {
-    if (view !== 'editor') return;
-    handleFitZoom();
-    window.addEventListener('resize', handleFitZoom);
-    return () => window.removeEventListener('resize', handleFitZoom);
-  }, [view, handleFitZoom]);
-
   const handleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -573,6 +575,45 @@ export default function App() {
       document.exitFullscreen?.().catch(() => {});
     }
   };
+
+  const projectManager = showProjects && (
+    <ProjectsModal
+      lang={lang}
+      projects={savedProjects}
+      currentProjectId={view === 'editor' ? doc.id : ''}
+      onClose={() => setShowProjects(false)}
+      onOpenProject={async id => {
+        const loaded = await loadProjectFromDb(id);
+        if (loaded) {
+          loadNewDocument(loaded);
+          setShowProjects(false);
+        }
+      }}
+      onDuplicateProject={async id => {
+        await duplicateProjectInDb(id);
+        await refreshProjects();
+      }}
+      onRenameProject={async (id, name) => {
+        await renameProjectInDb(id, name);
+        if (doc.id === id && name.trim()) updateDoc(prev => ({ ...prev, name: name.trim() }), false);
+        await refreshProjects();
+      }}
+      onDeleteProject={async id => {
+        await deleteProjectFromDb(id);
+        if (doc.id === id) setView('welcome');
+        await refreshProjects();
+      }}
+      onExportProject={async id => {
+        const saved = await loadProjectFromDb(id);
+        if (saved) downloadBlob(await exportProjectFile(saved), `${saved.name || 'postal'}.gabon.json`);
+      }}
+      onImportProjectJson={async text => {
+        const parsed = await importProjectFile(text);
+        loadNewDocument(parsed);
+        setShowProjects(false);
+      }}
+    />
+  );
 
   // ================= WELCOME SCREEN =================
   if (view === 'welcome') {
@@ -584,12 +625,15 @@ export default function App() {
           onChangeLang={setLang}
           onChangeTheme={setTheme}
           savedProjects={savedProjects}
-          onCreateBlank={() => loadNewDocument(createEmptyDocument({ name: 'Mi Postal Navideña' }), 'elements')}
-          onOpenTemplates={() => loadNewDocument(TEMPLATES_CATALOG[0].build(), 'templates')}
+          onCreateBlank={() => {
+            const blank = createEmptyDocument({ name: { es: 'Mi postal', en: 'My card', eu: 'Nire postala' }[lang] });
+            loadNewDocument({ ...blank, effects: { ...blank.effects, snow: 0, bokehLights: 0, goldParticles: 0 } }, 'backgrounds');
+          }}
           onStartFreeDraw={() =>
             loadNewDocument(
               createEmptyDocument({
-                name: 'Dibujo Navideño Libre',
+                name: t.actionFreeDraw,
+                effects: { ...createEmptyDocument().effects, snow: 0, bokehLights: 0, goldParticles: 0 },
                 background: { kind: 'paper', color: '#FAF6EE', color2: '#EFE8D8', angle: 135, texture: 'paper', textureOpacity: 0.45 },
               }),
               'draw',
@@ -598,52 +642,13 @@ export default function App() {
           }
           onStartWorkshop={handleLaunchWorkshop}
           onStartPhotoCard={() => {
-            const photoTpl = TEMPLATES_CATALOG.find((tpl) => tpl.id === 'tpl_foto_bola') || TEMPLATES_CATALOG[0];
-            loadNewDocument(photoTpl.build(), 'photos');
+            const photoTpl = TEMPLATES_CATALOG.find((tpl) => tpl.id === 'illustration_cookies') || TEMPLATES_CATALOG[0];
+            loadNewDocument(photoTpl.build(lang), 'photos');
           }}
           onOpenProjects={() => setShowProjects(true)}
-          onSelectTemplate={(tpl) => loadNewDocument(tpl.build(), 'elements')}
+          onSelectTemplate={(tpl, easy) => { setKids(!!easy); loadNewDocument(tpl.build(lang), tpl.category === 'fotografica' ? 'photos' : 'elements'); }}
         />
-        {showProjects && (
-          <ProjectsModal
-            lang={lang}
-            projects={savedProjects}
-            currentProjectId={doc.id}
-            onClose={() => setShowProjects(false)}
-            onOpenProject={async (id) => {
-              const loaded = await loadProjectFromDb(id);
-              if (loaded) {
-                loadNewDocument(loaded);
-                setShowProjects(false);
-              }
-            }}
-            onDuplicateProject={async (id) => {
-              await duplicateProjectInDb(id);
-              refreshProjects();
-            }}
-            onRenameProject={async (id, newName) => {
-              await renameProjectInDb(id, newName);
-              refreshProjects();
-            }}
-            onDeleteProject={async (id) => {
-              await deleteProjectFromDb(id);
-              refreshProjects();
-            }}
-            onExportCurrentJson={() => {
-              const blob = new Blob([serializeProject(doc)], { type: 'application/json' });
-              downloadBlob(blob, `${doc.name || 'proyecto'}.gabon.json`);
-            }}
-            onImportProjectJson={(text) => {
-              try {
-                const parsed = deserializeProject(text);
-                loadNewDocument(parsed);
-                setShowProjects(false);
-              } catch {
-                // Ignore invalid JSON file
-              }
-            }}
-          />
-        )}
+        {projectManager}
       </>
     );
   }
@@ -651,197 +656,68 @@ export default function App() {
   // ================= MAIN CREATIVE STUDIO EDITOR =================
   return (
     <div
-      className="h-screen w-screen overflow-hidden flex flex-col"
+      className="studio h-dvh w-full overflow-hidden flex flex-col" data-kids={kids}
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
       data-testid="studio-editor"
     >
-      {/* COMPACT TOP BAR */}
-      <header
-        className="h-[52px] shrink-0 px-2 sm:px-3 flex items-center justify-between gap-1 sm:gap-3 border-b z-20"
-        style={{ backgroundColor: 'var(--bg-topbar)', borderColor: 'var(--border-subtle)', color: 'var(--text-on-dark)' }}
-      >
-        {/* Left: Home + Brand + Project Name */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 sm:min-w-0">
-          <button
-            type="button"
-            onClick={() => setView('welcome')}
-            aria-label={t.home}
-            title={t.home}
-            className="flex items-center gap-2 p-1.5 sm:px-2 sm:py-1.5 rounded-lg hover:bg-white/10 transition-colors shrink-0"
-          >
-            <Home className="w-4 h-4 text-[#DFC075]" />
-            <span className="font-display text-sm font-bold tracking-tight hidden sm:inline whitespace-nowrap">
-              GABON STUDIO
-            </span>
-          </button>
-
-          <span className="hidden sm:block w-px h-5 bg-white/15 shrink-0" />
-
-          <input
-            type="text"
-            aria-label="Nombre del proyecto"
-            value={doc.name}
-            onChange={(e) => updateDoc((prev) => ({ ...prev, name: e.target.value }), false)}
-            className="hidden sm:block bg-transparent text-xs sm:text-sm font-medium px-2 py-1 rounded-md border border-transparent hover:border-white/20 focus:border-[#DFC075] focus:outline-none w-36 sm:w-48 truncate"
-          />
-
-          <button
-            type="button"
-            onClick={() => setShowProjects(true)}
-            aria-label={t.projectsTitle}
-            title={t.projectsTitle}
-            className="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white shrink-0"
-          >
-            <FolderOpen className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Center: Undo/Redo + Save + Zoom + Magia Navideña */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={history.past.length === 0}
-            aria-label={t.undo}
-            title={`${t.undo} (Ctrl+Z)`}
-            className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-35 transition-colors"
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={history.future.length === 0}
-            aria-label={t.redo}
-            title={`${t.redo} (Ctrl+Y)`}
-            className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-35 transition-colors"
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleManualSave}
-            aria-label={t.save}
-            className="inline-flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-medium hover:bg-white/10 transition-colors whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5 text-[#DFC075]" />
-            <span className="hidden md:inline">{saveFeedback ? t.saved : t.save}</span>
-          </button>
-
-          <span className="w-px h-5 bg-white/15 mx-1 hidden md:block" />
-
-          <div className="hidden md:flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.1).toFixed(2))))}
-              aria-label="Alejar zoom"
-              className="p-1.5 rounded-lg hover:bg-white/10"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleFitZoom}
-              title={t.fitScreen}
-              className="px-2 py-1 rounded-md text-xs font-mono-tabular hover:bg-white/10 min-w-[48px]"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.1).toFixed(2))))}
-              aria-label="Acercar zoom"
-              className="p-1.5 rounded-lg hover:bg-white/10"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleFullscreen}
-              aria-label={t.fullscreen}
-              title={t.fullscreen}
-              className="p-1.5 rounded-lg hover:bg-white/10"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleQuickMagic('surprise')}
-            aria-label={t.magicButton}
-            className="ml-0.5 sm:ml-1 inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#DFC075]/20 text-[#F4D98E] hover:bg-[#DFC075]/30 transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">{t.magicButton}</span>
-          </button>
-        </div>
-
-        {/* Right: Theme + Lang + Inspector Toggle + Preview + Export */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setTheme((th) => (th === 'magic' ? 'elegant' : 'magic'))}
-            className="hidden xl:inline-flex px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/10 hover:bg-white/15 whitespace-nowrap"
-          >
-            {theme === 'magic' ? t.modeMagic : t.modeElegant}
-          </button>
-
-          <select
-            aria-label="Idioma de la interfaz"
-            value={lang}
-            onChange={(e) => setLang(e.target.value as Language)}
-            className="px-1 sm:px-1.5 py-1 rounded-md text-xs bg-white/10 text-white border border-white/15 cursor-pointer"
-          >
-            <option value="eu" className="text-black">EU</option>
-            <option value="es" className="text-black">ES</option>
-            <option value="en" className="text-black">EN</option>
+      <header className="studio-bar">
+        <button onClick={goHome} aria-label={t.home} title={t.home} className="studio-home">
+          <img src="/mark.svg" alt="" /><span>Gabon Studio</span>
+        </button>
+        <input aria-label={t.rename} value={doc.name} onChange={e => {
+          const name = e.currentTarget.value;
+          updateDoc(prev => ({ ...prev, name }), false);
+        }} />
+        {!kids && <button className="bar-extra" onClick={async () => {
+          setIsPlaying(false);
+          if (await save()) setShowProjects(true);
+        }} title={t.projectsTitle} aria-label={t.projectsTitle}><FolderOpen /></button>}
+        <span className="bar-divider" />
+        <button onClick={handleUndo} disabled={!history.past.length} aria-label={t.undo} title={t.undo + ' (Ctrl+Z)'}><Undo2 /></button>
+        <button onClick={handleRedo} disabled={!history.future.length} aria-label={t.redo} title={t.redo + ' (Ctrl+Y)'}><Redo2 /></button>
+        <button onClick={handleManualSave} aria-label={t.save} title={t.save + ' (Ctrl+S)'} className="bar-save">
+          {status === 'saved' ? <CheckCheck /> : <Save />}
+          <span>{status === 'saved' ? t.saved : t.save}</span>
+        </button>
+        <div className="bar-spacer" />
+        <button className="bar-mode" aria-pressed={kids} title={modeLabel} aria-label={modeLabel} onClick={() => {
+          setKids(!kids);
+          setActiveMode('select');
+          setSelectedIds([]);
+          setIsPlaying(false);
+        }}>{kids ? <SlidersHorizontal /> : <Smile />}<span>{modeLabel}</span></button>
+        {!kids && <>
+          <button className="bar-extra" onClick={handleFullscreen} aria-label={t.fullscreen} title={t.fullscreen}><Maximize2 /></button>
+          <button className="bar-extra" aria-label={t.nightView} title={t.nightView}
+            onClick={() => setTheme(theme === 'magic' ? 'elegant' : 'magic')}>{theme === 'magic' ? <Moon /> : <Sun />}</button>
+          <select aria-label="Idioma / Hizkuntza / Language" value={lang} onChange={e => setLang(e.target.value as Language)}>
+            <option value="eu">EU</option><option value="es">ES</option><option value="en">EN</option>
           </select>
-
-          <button
-            type="button"
-            onClick={() => setRightInspectorOpen((v) => !v)}
-            aria-label="Mostrar u ocultar panel derecho"
-            title={t.inspectorTitle}
-            className={`hidden md:inline-flex p-1.5 rounded-lg transition-colors ${
-              rightInspectorOpen ? 'bg-white/15 text-[#DFC075]' : 'hover:bg-white/10'
-            }`}
-          >
-            <PanelRight className="w-4 h-4" />
+          <button aria-pressed={rightInspectorOpen} aria-label={t.inspectorTitle} title={t.inspectorTitle} className="bar-inspector"
+            onClick={() => { setRightInspectorOpen(!rightInspectorOpen); if (window.innerWidth < 1024) setLeftDrawerOpen(false); }}>
+            <PanelRight />
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setShowPreview(true);
-            }}
-            aria-label={t.preview}
-            className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 transition-colors whitespace-nowrap"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.preview}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setShowExport(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap"
-            style={{ backgroundColor: '#DFC075', color: '#0E2F24' }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            {t.export}
-          </button>
-        </div>
+        </>}
+        <button aria-label={t.preview} title={t.preview} className="bar-preview"
+          onClick={() => { setIsPlaying(false); setShowPreview(true); }}><Eye /><span>{t.preview}</span></button>
+        <button className="bar-export" onClick={() => { setIsPlaying(false); setShowExport(true); }}>
+          <Download />{t.export}
+        </button>
       </header>
+      {status === 'error' && <div role="alert" className="draft-error">
+        {{ es: 'No se pudo guardar en este dispositivo. Descarga una copia antes de salir.',
+          eu: 'Ezin izan da gorde. Deskargatu kopia bat irten aurretik.',
+          en: 'Local save failed. Download a copy before leaving.' }[lang]}
+        <button onClick={() => downloadBlob(new Blob([serializeProject(doc)], { type: 'application/json' }), doc.name + '.gabon.json')}>
+          {t.exportProjectJson}
+        </button>
+        <button onClick={() => setView('welcome')}>{t.home}</button>
+      </div>}
 
+      <Suspense fallback={<div className="m-auto" role="status">Gabon Studio…</div>}>
       {/* MIDDLE WORKSPACE: Left Rail+Drawer | Central Canvas | Right Inspector */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <LeftToolPanel
+        {!kids && <LeftToolPanel
           lang={lang}
           doc={doc}
           activeTab={activeTab}
@@ -860,13 +736,15 @@ export default function App() {
               else if (activeMode === 'draw' || activeMode === 'magic') setActiveMode('select');
             }
           }}
-          onToggleDrawer={() => setLeftDrawerOpen((v) => !v)}
+          onToggleDrawer={() => setLeftDrawerOpen(v => !v)}
           activeMode={activeMode}
           onChangeMode={setActiveMode}
           brush={brush}
           onChangeBrush={(patch) => setBrush((b) => ({ ...b, ...patch }))}
           selectedIds={selectedIds}
-          onApplyTemplate={(tpl: TemplateDefinition) => loadNewDocument(tpl.build())}
+          onApplyTemplate={async (tpl: TemplateDefinition) => {
+            if (await save()) loadNewDocument(tpl.build(lang), tpl.category === 'fotografica' ? 'photos' : 'templates');
+          }}
           onUpdateDocument={(u) => updateDoc(u, true)}
           onAddSvgAsset={handleAddSvgAsset}
           onAddText={handleAddText}
@@ -878,9 +756,12 @@ export default function App() {
           elemCategoryPreset={elemCategoryPreset}
           favorites={favorites}
           onToggleFavorite={handleToggleFavorite}
-        />
+        />}
 
         <CanvasStage
+          workspaceRef={workspace}
+          kids={kids}
+          key={doc.id}
           doc={doc}
           selectedIds={selectedIds}
           onSelectIds={setSelectedIds}
@@ -991,7 +872,7 @@ export default function App() {
           }}
         />
 
-        <RightInspector
+        {!kids && <RightInspector
           lang={lang}
           doc={doc}
           selectedIds={selectedIds}
@@ -1017,9 +898,15 @@ export default function App() {
             updateDoc((prev) => ({ ...prev, items: [] }));
             setSelectedIds([]);
           }}
-        />
+        />}
       </div>
 
+      {kids ? <KidsTools
+        lang={lang} doc={doc} brush={brush} selectedId={selectedIds[0]}
+        onMode={mode => { setActiveMode(mode); setSelectedIds([]); }}
+        onBrush={patch => setBrush(prev => ({ ...prev, ...patch }))}
+        onSticker={handleAddSvgAsset} onText={handleAddText} onUpdateDocument={updateDoc}
+      /> : <>
       {/* COLLAPSIBLE BOTTOM PANEL: LAYERS & TIMELINE */}
       <BottomTimelinePanel
         lang={lang}
@@ -1071,6 +958,7 @@ export default function App() {
           type="button"
           onClick={() => {
             setRightInspectorOpen(false);
+            setActiveMode('select');
             if (leftDrawerOpen && activeTab !== 'characters' && activeTab !== 'animate' && !(activeTab === 'elements' && elemCategoryPreset === 'accessories')) {
               setLeftDrawerOpen(false);
             } else {
@@ -1092,6 +980,7 @@ export default function App() {
           type="button"
           onClick={() => {
             setRightInspectorOpen(false);
+            setActiveMode('select');
             if (leftDrawerOpen && activeTab === 'characters') {
               setLeftDrawerOpen(false);
             } else {
@@ -1111,6 +1000,7 @@ export default function App() {
           type="button"
           onClick={() => {
             setRightInspectorOpen(false);
+            setActiveMode('select');
             if (leftDrawerOpen && activeTab === 'elements' && elemCategoryPreset === 'accessories') {
               setLeftDrawerOpen(false);
             } else {
@@ -1133,6 +1023,7 @@ export default function App() {
           type="button"
           onClick={() => {
             setRightInspectorOpen(false);
+            setActiveMode('select');
             if (leftDrawerOpen && activeTab === 'animate') {
               setLeftDrawerOpen(false);
             } else {
@@ -1162,50 +1053,14 @@ export default function App() {
           <span>Ajustes</span>
         </button>
       </nav>
+      </>}
+
+      </Suspense>
 
       {/* MODALS */}
       {showPreview && <PreviewModal doc={doc} onClose={() => setShowPreview(false)} />}
       {showExport && <ExportModal lang={lang} doc={doc} onClose={() => setShowExport(false)} />}
-      {showProjects && (
-        <ProjectsModal
-          lang={lang}
-          projects={savedProjects}
-          currentProjectId={doc.id}
-          onClose={() => setShowProjects(false)}
-          onOpenProject={async (id) => {
-            const loaded = await loadProjectFromDb(id);
-            if (loaded) {
-              loadNewDocument(loaded);
-              setShowProjects(false);
-            }
-          }}
-          onDuplicateProject={async (id) => {
-            await duplicateProjectInDb(id);
-            refreshProjects();
-          }}
-          onRenameProject={async (id, newName) => {
-            await renameProjectInDb(id, newName);
-            refreshProjects();
-          }}
-          onDeleteProject={async (id) => {
-            await deleteProjectFromDb(id);
-            refreshProjects();
-          }}
-          onExportCurrentJson={() => {
-            const blob = new Blob([serializeProject(doc)], { type: 'application/json' });
-            downloadBlob(blob, `${doc.name || 'proyecto'}.gabon.json`);
-          }}
-          onImportProjectJson={(text) => {
-            try {
-              const parsed = deserializeProject(text);
-              loadNewDocument(parsed);
-              setShowProjects(false);
-            } catch {
-              // Ignore invalid JSON file
-            }
-          }}
-        />
-      )}
+      {projectManager}
     </div>
   );
 }
