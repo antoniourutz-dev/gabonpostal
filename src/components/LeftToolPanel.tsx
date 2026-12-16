@@ -1,3 +1,5 @@
+import { fitPage, formats } from '../engine/layout';
+import { scenes, sceneUrl, type Scene } from '../templates/illustrations';
 import { useEffect, useState, useRef } from 'react';
 import {
   Brush,
@@ -554,7 +556,7 @@ export function LeftToolPanel({
                       }}
                     >
                       <div className="aspect-[4/3] w-full overflow-hidden bg-[#0E2F24]">
-                        <TemplateThumb template={tpl} width={160} height={120} />
+                        <TemplateThumb template={tpl} lang={lang} />
                       </div>
                       <span className="px-2 py-1.5 text-[11px] font-medium truncate w-full">
                         {lang === 'eu' ? tpl.nameEu : lang === 'en' ? tpl.nameEn : tpl.name}
@@ -571,17 +573,12 @@ export function LeftToolPanel({
                 <div className="space-y-2">
                   <label className="text-xs font-semibold block">Formato del lienzo</label>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {[
-                      { label: 'Postal 4:3', w: 1200, h: 900 },
-                      { label: 'Cuadrada 1:1', w: 1080, h: 1080 },
-                      { label: 'Historia 9:16', w: 900, h: 1440 },
-                      { label: 'Impresión A5', w: 1480, h: 1050 },
-                    ].map((preset) => (
+                    {formats.map((preset) => (
                       <button
                         key={preset.label}
                         type="button"
                         onClick={() =>
-                          onUpdateDocument((prev) => ({ ...prev, width: preset.w, height: preset.h }))
+                          onUpdateDocument((prev) => fitPage(prev, preset.w, preset.h))
                         }
                         className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                           doc.width === preset.w && doc.height === preset.h
@@ -590,6 +587,21 @@ export function LeftToolPanel({
                         }`}
                       >
                         {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold">{lang === 'eu' ? 'Ilustrazioak' : lang === 'en' ? 'Illustrations' : 'Ilustraciones'}</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(Object.keys(scenes) as Scene[]).map(scene => (
+                      <button key={scene} type="button" aria-pressed={doc.background.scene === scene}
+                        className="overflow-hidden rounded-lg aria-pressed:ring-2 ring-amber-500"
+                        onClick={() => onUpdateDocument(prev => ({ ...prev, background: {
+                          ...prev.background, scene: prev.background.scene === scene ? undefined : scene,
+                        } }))}>
+                        <img src={sceneUrl(scene)} alt={scenes[scene][lang]} loading="lazy" />
                       </button>
                     ))}
                   </div>
@@ -613,11 +625,11 @@ export function LeftToolPanel({
                         onClick={() =>
                           onUpdateDocument((prev) => ({
                             ...prev,
-                            background: { ...prev.background, kind: item.id },
+                            background: { ...prev.background, scene: undefined, kind: item.id },
                           }))
                         }
                         className={`px-2 py-1.5 rounded-lg text-xs border ${
-                          doc.background.kind === item.id
+                          !doc.background.scene && doc.background.kind === item.id
                             ? 'border-[#C9A24D] bg-[#C9A24D]/15 font-semibold'
                             : 'border-transparent bg-black/5'
                         }`}
@@ -637,7 +649,7 @@ export function LeftToolPanel({
                       onChange={(e) =>
                         onUpdateDocument((prev) => ({
                           ...prev,
-                          background: { ...prev.background, color: e.target.value },
+                          background: { ...prev.background, scene: undefined, color: e.target.value },
                         }))
                       }
                       className="w-full h-9 rounded-lg cursor-pointer border"
@@ -651,7 +663,7 @@ export function LeftToolPanel({
                       onChange={(e) =>
                         onUpdateDocument((prev) => ({
                           ...prev,
-                          background: { ...prev.background, color2: e.target.value },
+                          background: { ...prev.background, scene: undefined, color2: e.target.value },
                         }))
                       }
                       className="w-full h-9 rounded-lg cursor-pointer border"
@@ -681,7 +693,7 @@ export function LeftToolPanel({
                             ...prev,
                             background: {
                               ...prev.background,
-                              texture: tex.id,
+                              scene: undefined, texture: tex.id,
                               textureOpacity: tex.id === 'none' ? 0 : 0.4,
                             },
                           }))
@@ -730,7 +742,7 @@ export function LeftToolPanel({
                             ...prev,
                             background: {
                               ...prev.background,
-                              kind: preset.kind,
+                              scene: undefined, kind: preset.kind,
                               color: preset.c1,
                               color2: preset.c2,
                               angle: preset.angle,
@@ -1229,7 +1241,9 @@ export function LeftToolPanel({
                 </p>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold block">Máscara al importar</label>
+                  {doc.items.some(i => i.type === 'shape' && i.photoSlot) ?
+                    <p className="text-sm">{lang === 'es' ? 'Tu foto ocupará el siguiente marco libre. También puedes seleccionar un marco en el lienzo.' : lang === 'eu' ? 'Hautatu markoa edo erabili libre dagoen hurrengoa.' : 'Select a frame or use the next empty frame.'}</p>
+                    : <><label className="text-xs font-semibold block">Máscara al importar</label>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
@@ -1255,6 +1269,7 @@ export function LeftToolPanel({
                       </button>
                     ))}
                   </div>
+                  </>}
                 </div>
 
                 <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>

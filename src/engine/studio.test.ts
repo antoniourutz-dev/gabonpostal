@@ -143,7 +143,7 @@ test('document history undo/redo, layers, grouping, alignment, and serialization
   assert.equal(parsed.items.length, 3);
 });
 
-test('all 40 templates build valid independent editable items referencing existing SVG manifest assets', () => {
+test('all templates build valid independent editable items referencing existing SVG manifest assets', () => {
   assert.ok(TEMPLATES_CATALOG.length >= 40, `Expected at least 40 templates, found ${TEMPLATES_CATALOG.length}`);
   assert.ok(SVG_ASSET_MANIFEST.length >= 60);
 

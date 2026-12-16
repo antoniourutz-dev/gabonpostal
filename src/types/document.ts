@@ -126,6 +126,7 @@ export type CraftMaterial = 'none' | 'paper' | 'cardstock' | 'felt' | 'wood' | '
 export interface ShapeItem extends BaseCanvasItem {
   type: 'shape';
   shapeKind: ShapeKind;
+  photoSlot?: 'circle' | 'none';
   fill: string;
   stroke: string;
   strokeWidth: number;
@@ -197,6 +198,7 @@ export type CanvasItem =
 export type BackgroundKind = 'solid' | 'gradient' | 'radial' | 'paper' | 'craft';
 
 export interface DocumentBackground {
+  scene?: import('../templates/illustrations').Scene;
   kind: BackgroundKind;
   color: string;
   color2: string;

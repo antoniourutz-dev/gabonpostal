@@ -21,7 +21,9 @@ export function createHistory(initial: ProjectDocument): HistoryState {
 }
 
 export function commitHistory(state: HistoryState, nextDoc: ProjectDocument): HistoryState {
-  const stamped: ProjectDocument = { ...cloneDoc(nextDoc), updatedAt: Date.now() };
+  // Updates replace edited items immutably. Share untouched layers, especially
+  // imported photos, rather than copying all base64 strings for each keystroke.
+  const stamped: ProjectDocument = { ...nextDoc, updatedAt: Date.now() };
   const nextPast = [...state.past, state.present].slice(-MAX_HISTORY);
   return {
     past: nextPast,
@@ -79,12 +81,15 @@ export function duplicateSelectedItems(items: CanvasItem[], selectedIds: string[
   const selectedSet = new Set(selectedIds);
   const clones: CanvasItem[] = [];
   const newIds: string[] = [];
+  const groups = new Map<string, string>();
 
   for (const item of items) {
     if (selectedSet.has(item.id)) {
       const id = `${item.type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      if (item.groupId && !groups.has(item.groupId)) groups.set(item.groupId, 'grp_' + id);
       const cloned: CanvasItem = {
-        ...JSON.parse(JSON.stringify(item)),
+        ...item,
+        groupId: item.groupId ? groups.get(item.groupId) : undefined,
         id,
         name: `${item.name} (copia)`,
         x: item.x + 28,
@@ -187,7 +192,15 @@ export function serializeProject(doc: ProjectDocument): string {
 
 export function deserializeProject(jsonText: string): ProjectDocument {
   const parsed = JSON.parse(jsonText) as Partial<ProjectDocument>;
-  if (!parsed || parsed.version !== '1.0.0' || !Array.isArray(parsed.items)) {
+  if (!parsed || parsed.version !== '1.0.0' || !Array.isArray(parsed.items) ||
+      !parsed.background || !parsed.audio || !parsed.effects || typeof parsed.name !== 'string' ||
+      !parsed.width || !parsed.height || !Number.isInteger(parsed.width) || !Number.isInteger(parsed.height) ||
+      parsed.width < 1 || parsed.height < 1 || !parsed.duration ||
+      parsed.items.some(it => !it?.animation || typeof it.id !== 'string' ||
+        !['shape', 'svg', 'stroke', 'magic', 'photo', 'text'].includes(it.type) ||
+        (it.type === 'text' && typeof it.text !== 'string') ||
+        (it.type === 'photo' && typeof it.assetKey !== 'string') ||
+        ((it.type === 'stroke' || it.type === 'magic') && !Array.isArray(it.points)))) {
     throw new Error('Formato de proyecto Gabon Studio no válido.');
   }
   return parsed as ProjectDocument;

@@ -40,14 +40,13 @@ import type {
 } from '../types/document';
 import { createDefaultAnimation } from '../types/document';
 import {
-  drawBackground,
   drawEnvironmentEffects,
   drawMagicStrokePrimitive,
   drawSnowglobeOverlay,
   drawStrokePrimitive,
   drawSurpriseGiftOverlay,
 } from '../engine/drawPrimitives';
-import { renderSingleItem, sharedImageCache } from '../engine/renderer';
+import { renderBackground, renderSingleItem, sharedImageCache } from '../engine/renderer';
 import { computeSmartSnap } from '../engine/smartGuides';
 import {
   computePointerAngleDeg,
@@ -73,6 +72,8 @@ export interface BrushSettings {
 }
 
 interface CanvasStageProps {
+  workspaceRef: React.RefObject<HTMLDivElement | null>;
+  kids: boolean;
   doc: ProjectDocument;
   selectedIds: string[];
   onSelectIds: (ids: string[]) => void;
@@ -108,6 +109,7 @@ interface CanvasStageProps {
 }
 
 export function CanvasStage({
+  workspaceRef, kids,
   doc,
   selectedIds,
   onSelectIds,
@@ -137,7 +139,6 @@ export function CanvasStage({
   onQuickDockAction,
   t,
 }: CanvasStageProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const stageMountRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -219,7 +220,7 @@ export function CanvasStage({
     return () => {
       active = false;
     };
-  }, [doc.items]);
+  }, [doc.items, doc.background.scene]);
 
   // Spacebar pan shortcut
   useEffect(() => {
@@ -475,7 +476,7 @@ export function CanvasStage({
         } else {
           onUpdateRef.current((prev) => ({
             ...prev,
-            background: { ...prev.background, kind: 'solid', color: brushRef.current.color },
+            background: { ...prev.background, scene: undefined, kind: 'solid', color: brushRef.current.color },
           }));
         }
         return;
@@ -707,6 +708,17 @@ export function CanvasStage({
     };
   }, []);
 
+  useEffect(() => {
+    const area = workspaceRef.current;
+    if (!area || !onFitZoom) return;
+    const observer = new ResizeObserver(() => {
+      onFitZoom();
+      setPan({ x: 0, y: 0 });
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [workspaceRef, onFitZoom]);
+
   // Sync Stage dimensions & zoom scale
   useEffect(() => {
     const stage = stageRef.current;
@@ -730,12 +742,12 @@ export function CanvasStage({
     const bgShape = new Konva.Shape({
       listening: false,
       sceneFunc: (ctx) => {
-        drawBackground(ctx._context as CanvasRenderingContext2D, doc.width, doc.height, doc.background, false);
+        renderBackground(ctx._context as CanvasRenderingContext2D, doc);
       },
     });
     bgLayer.add(bgShape);
     bgLayer.batchDraw();
-  }, [doc.width, doc.height, doc.background]);
+  }, [doc.width, doc.height, doc.background, imageVersion]);
 
   // Render Editable Items Layer (Konva nodes backed by unified primitives!)
   useEffect(() => {
@@ -755,6 +767,7 @@ export function CanvasStage({
 
       const node = new Konva.Shape({
         id: item.id,
+        fill: 'transparent',
         x: isFreehand ? item.x : item.x + item.width / 2,
         y: isFreehand ? item.y : item.y + item.height / 2,
         offsetX: isFreehand ? 0 : item.width / 2,
@@ -765,7 +778,7 @@ export function CanvasStage({
         scaleX: item.scaleX,
         scaleY: item.scaleY,
         draggable: canInteract,
-        listening: activeMode === 'select' || activeMode === 'fill',
+        listening: !isPlaying && (activeMode === 'select' || activeMode === 'fill'),
         hitFunc: (ctx, shape) => {
           ctx.beginPath();
           if (isFreehand) {
@@ -882,7 +895,7 @@ export function CanvasStage({
         onUpdateRef.current((prev) => ({
           ...prev,
           items: prev.items.map((it) =>
-            movedSet.has(it.id) ? { ...it, x: Math.round(it.x + dx), y: Math.round(it.y + dy) } : it
+            movedSet.has(it.id) && !it.locked ? { ...it, x: Math.round(it.x + dx), y: Math.round(it.y + dy) } : it
           ),
         }));
       });
@@ -918,8 +931,9 @@ export function CanvasStage({
                   width: newW,
                   height: newH,
                   rotation: newRot,
-                  scaleX: 1,
-                  scaleY: 1,
+                  ...(it.type === 'text' ? { fontSize: it.fontSize * Math.abs(sy) } : {}),
+                  scaleX: Math.sign(sx) || 1,
+                  scaleY: Math.sign(sy) || 1,
                 }
               : it
           ),
@@ -1051,7 +1065,7 @@ export function CanvasStage({
 
   return (
     <div
-      ref={containerRef}
+      ref={workspaceRef}
       onWheel={handleWheel}
       onPointerDown={handleWorkspacePointerDown}
       onPointerMove={handleWorkspacePointerMove}
@@ -1066,7 +1080,7 @@ export function CanvasStage({
       {/* Floating Quick-Actions Bar when objects are selected */}
       {selectedIds.length > 0 && activeMode === 'select' && (
         <div
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-lg"
+          className="selection-bar absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-lg"
           style={{
             backgroundColor: 'var(--bg-panel-elevated)',
             borderColor: 'var(--border-strong)',
@@ -1202,7 +1216,7 @@ export function CanvasStage({
       )}
 
       {/* Interactive Special Workshop Controls OR Joyful Quick-Create Dock */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+      <div className="quick-dock absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
         {doc.snowglobe?.enabled && (
           <button
             type="button"
@@ -1240,7 +1254,7 @@ export function CanvasStage({
           </button>
         )}
 
-        {onQuickDockAction && !doc.snowglobe?.enabled && !doc.surpriseGift?.enabled && (
+        {!kids && doc.workshopMode !== 'tree' && onQuickDockAction && !doc.snowglobe?.enabled && !doc.surpriseGift?.enabled && (
           <div
             className="hidden md:flex items-center gap-1 px-2 py-1.5 rounded-2xl border shadow-lg"
             style={{
@@ -1307,7 +1321,7 @@ export function CanvasStage({
 
       {/* Compact Bottom-Right Canvas Controls (Zoom + Fit + Print Grid) */}
       <div
-        className="hidden md:flex absolute top-3 right-3 z-20 items-center gap-0.5 px-1.5 py-1 rounded-xl border shadow-md"
+        className={`zoom-panel hidden ${!kids && !selectedIds.length ? 'md:flex' : ''} absolute top-3 right-3 z-20 items-center gap-0.5 px-1.5 py-1 rounded-xl border shadow-md`}
         style={{
           backgroundColor: 'var(--bg-panel-elevated)',
           borderColor: 'var(--border-subtle)',
@@ -1315,7 +1329,7 @@ export function CanvasStage({
       >
         <button
           type="button"
-          onClick={() => onZoomChange(Math.max(0.25, Number((zoom - 0.1).toFixed(2))))}
+          onClick={() => onZoomChange(Math.max(0.08, Number((zoom - 0.1).toFixed(2))))}
           aria-label="Reducir zoom del lienzo"
           className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
         >
@@ -1323,7 +1337,7 @@ export function CanvasStage({
         </button>
         <button
           type="button"
-          onClick={() => onFitZoom?.()}
+          onClick={() => { setPan({ x: 0, y: 0 }); onFitZoom?.(); }}
           title="Ajustar lienzo a pantalla"
           aria-label="Ajustar lienzo a pantalla"
           className="px-1.5 py-1 rounded-md text-[11px] font-mono-tabular hover:bg-black/10 min-w-[42px]"
@@ -1384,7 +1398,7 @@ export function CanvasStage({
         ref={stageFrameRef}
         onClick={() => setContextMenu(null)}
         onContextMenu={(e) => {
-          if (activeMode !== 'select') return;
+          if (kids || activeMode !== 'select') return;
           const stage = stageRef.current;
           const frame = stageFrameRef.current;
           if (!stage || !frame) return;
@@ -1433,7 +1447,7 @@ export function CanvasStage({
           const cy = Math.round((e.clientY - rect.top) / zoom);
           onDropAsset(assetId, cx, cy);
         }}
-        className="relative transition-shadow"
+        className="relative shrink-0 transition-shadow"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px)`,
         }}
@@ -1448,7 +1462,7 @@ export function CanvasStage({
 
         {/* Canva-style Floating Bottom Rotate Handle + Quick Duplicate & Delete directly under selected item */}
         {(() => {
-          if (activeMode !== 'select' || isPlaying || inlineEdit || selectedIds.length === 0) return null;
+          if (kids || activeMode !== 'select' || isPlaying || inlineEdit || selectedIds.length === 0) return null;
           const primary = doc.items.find((it) => it.id === selectedIds[0]);
           if (!primary || !primary.visible || primary.locked || primary.type === 'stroke' || primary.type === 'magic') {
             return null;
@@ -1712,7 +1726,7 @@ export function CanvasStage({
               minHeight: `${Math.max(48, inlineEdit.height * zoom)}px`,
               fontSize: `${Math.max(14, inlineEdit.fontSize * zoom)}px`,
               fontFamily: inlineEdit.fontFamily,
-              color: inlineEdit.fill,
+              color: '#fffaf0',
               textAlign: inlineEdit.align,
               lineHeight: 1.2,
             }}

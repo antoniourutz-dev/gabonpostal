@@ -1,0 +1,165 @@
+.welcome {
+  --paper: #fcfaf6;
+  --surface: #fff;
+  --ink: #103c32;
+  --body: #283f38;
+  --muted: #64746f;
+  --line: #e4e4dc;
+  --pine: #0c5143;
+  --berry: #cb303e;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--body);
+  font-family: 'DM Sans Variable', sans-serif;
+  padding-bottom: 60px;
+}
+.theme-elegant .welcome {
+  --paper: #111d20;
+  --surface: #1b2b2e;
+  --ink: #f9f2df;
+  --body: #f6f7ee;
+  --muted: #bbc9c6;
+  --line: #364448;
+  --pine: #187461;
+}
+button:not(:disabled), select {cursor: pointer}
+:focus-visible {outline: 3px solid #d59c36; outline-offset: 3px}
+.welcome button, .home-select {display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .18s, transform .2s, color .18s, box-shadow .2s}
+.home-shell {width: min(91%, 1440px); margin-inline: auto}
+.home-header {background: var(--surface); border-bottom: 1px solid var(--line)}
+.home-head, .home-head nav, .home-options, .banner-actions, .gallery-heading, .home-filters, .home-search, .kids-help {display: flex; align-items: center}
+.home-head {justify-content: space-between; height: 76px; gap: 24px}
+.home-logo, .home-title, .winter-banner h1 {font-family: 'Fraunces', Georgia, serif; font-weight: 700; color: var(--ink); letter-spacing: -.04em; line-height: 1.1}
+.home-logo {font-size: 26px; white-space: nowrap}
+.home-logo img {width: 43px}
+.home-head nav {height: 100%; gap: clamp(18px, 2.4vw, 42px)}
+.home-head nav button {position: relative; height: 100%; font-size: 15px; font-weight: 600; color: var(--body)}
+.home-head nav button:is(:hover,[aria-current]) {color: var(--berry)}
+.home-head nav [aria-current]::after {position: absolute; bottom: -1px; content: ''; width: 100%; height: 3px; border-radius: 2px; background: var(--berry)}
+.home-options {gap: 16px; font-weight: 650; font-size: 14px}
+.home-options > button {height: 40px; min-width: 32px; border-radius: 10px}
+.home-options > button:hover {background: var(--line)}
+.home-options .home-projects {padding: 0 17px; background: var(--pine); color: white; height: 42px}
+.home-options .home-projects:hover {background: #173c34}
+.home-projects b {background: #fff3; border-radius: 20px; font-size: 12px; padding: 1px 6px}
+.home-select {position: relative}
+.home-select select {opacity: 0; position: absolute; inset: 0; width: 100%; color: #162f27}
+.home-select:focus-within, .home-search:focus-within {outline: 2px solid #d59c36; outline-offset: 2px}
+.language {gap: 5px; height: 40px}
+.winter-banner {
+  margin-top: 26px;
+  min-height: clamp(306px, 24.2vw, 378px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  border-radius: 24px;
+  overflow: hidden;
+  color: white;
+  padding: clamp(30px, 2.6vw, 42px) 4.35%;
+  background: #043931 url('/art/village.webp') center 53% / 100% 100% no-repeat;
+  box-shadow: 0 3px 8px #192e2610;
+}
+.winter-banner h1 {font-size: clamp(44px, 4.35vw, 70px); letter-spacing: -.047em; color: #fffcf3; line-height: 1.02; text-wrap: balance}
+.winter-banner em {color: #ffda90; font-size: 1.075em; font-weight: 700}
+.winter-banner p {font-size: clamp(16px, 1.25vw, 20px); margin: 15px 0 25px; color: #fcfcf7; text-shadow: 0 1px 5px #00302b}
+.banner-actions {gap: 13px}
+.banner-actions button {border-radius: 11px; height: 48px; padding-inline: 21px; font-size: 15px; font-weight: 700; background: #d43340; box-shadow: 0 3px 7px #04252125}
+.banner-actions button:hover {transform: translateY(-2px); background: #b42633}
+.banner-actions button + button {border: 1px solid #ffffff96; background: #ffffff19; backdrop-filter: blur(6px)}
+.banner-actions button + button:hover {background: #ffffff38}
+.activity-list {display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: clamp(10px,1vw,18px); margin-top: 20px}
+.activity-list button {
+  background: var(--surface); border-radius: 15px; border: 1px solid var(--line);
+  padding: 11px 12px; line-height: 1.2; text-align: left; font-size: clamp(14px,1.04vw,16px);
+  font-weight: 700; justify-content: start; gap: clamp(8px,.8vw,16px);
+  box-shadow: 0 2px 3px #223a2d04;
+}
+.activity-list button:hover {transform: translateY(-3px); box-shadow: 0 5px 16px #222e2512; border-color: #9db5a8}
+.activity-art {width: clamp(45px, 3.9vw, 64px); flex-shrink: 0; aspect-ratio: 1; background: url('/art/workshops.webp') no-repeat; background-size: 300% 200%}
+.activity-list button svg:last-child {color: var(--muted); margin-left: auto; flex-shrink: 0}
+.activity-list.expanded {grid-template-columns: repeat(3, minmax(0,1fr))}
+.expanded button {min-height: 124px; padding: 18px; font-size: 18px}
+.expanded .activity-art, .expanded button > svg:first-child {width: 84px; height: 84px}
+.expanded button > svg:first-child {padding: 18px; color: var(--pine)}
+.home-shell > .home-title, .home-gallery {margin-top: 36px}
+.home-title {font-size: clamp(28px,2.1vw,36px); letter-spacing: -.035em}
+.gallery-heading {justify-content: space-between; gap: 16px}
+.home-search {background: var(--surface); border-radius: 12px; padding: 0 14px; border: 1px solid var(--line); gap: 10px; height: 42px; width: min(26vw,320px); color: var(--muted)}
+.home-search input {width: 100%; flex: 1; font-size: 14px; outline: none; color: var(--body); min-width: 0}
+.home-search input::placeholder {color: var(--muted)}
+.kids-help {margin-top: 12px; gap: 10px}
+.home-filters {gap: 9px; margin: 17px -2px 20px; padding: 3px 2px; overflow-x: auto; scrollbar-width: none}
+.home-filters > * {height: 37px; border-radius: 28px; padding: 0 16px; font-size: 14px; font-weight: 550; white-space: nowrap; flex-shrink: 0; border: 1px solid var(--line); background: var(--surface)}
+.home-filters > *:hover {border-color: #95aea2}
+.home-filters :is([aria-pressed=true],[data-selected=true]) {background: var(--pine); border-color: var(--pine); color: #fff}
+.card-library {display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px 20px}
+.card-library article {position: relative; min-width: 0}
+.card-library .choose-card {display: block; width: 100%; text-align: left}
+.card-print {display: block; width: 100%; aspect-ratio: 4/3; overflow: hidden; box-shadow: 0 2px 4px #172f240c; border-radius: 15px}
+.card-print canvas {transition: transform .32s ease}
+.choose-card:hover canvas {transform: scale(1.035)}
+.card-name {display: block; font-size: 15px; font-weight: 650; margin: 11px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.save-heart {position: absolute; top: 12px; right: 12px; height: 33px; width: 33px; border-radius: 50%; background: #fffffff0; color: #253930; box-shadow: 0 1px 4px #11292224}
+.save-heart:hover {transform: scale(1.12)}
+.save-heart:is(:hover,[aria-pressed=true]) {color: var(--berry)}
+.gallery-empty {padding: 56px 10px; text-align: center; color: var(--muted)}
+.gallery-empty button {display: flex; margin: 14px auto; font-weight: 700; color: var(--ink); text-decoration: underline}
+@media (max-width: 1230px) {
+  .home-shell {width: 94%}
+  .home-options {gap: 9px}
+  .home-head nav {gap: 20px}
+  .activity-list button {padding: 10px; gap: 7px}
+  .activity-list button svg:last-child {display: none}
+  .home-filters > * {padding: 0 13px}
+}
+@media (max-width: 1010px) {
+  .home-head {height: auto; flex-wrap: wrap; gap: 0; padding-top: 12px}
+  .home-head nav {order: 3; width: 100%; height: 48px; justify-content: center; gap: 6vw}
+  .winter-banner {background-size: cover; background-position: 64% center; margin-top: 18px}
+  .winter-banner p {max-width: 315px}
+  .activity-list {grid-template-columns: repeat(3, minmax(0,1fr)); margin-top: 14px}
+  .activity-list button {gap: 13px}
+  .activity-list button svg:last-child {display: inline-block}
+  .card-library {grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px 14px}
+  .home-search {width: 240px}
+}
+@media (max-width: 760px) {
+  .home-shell {width: 92%}
+  .home-head nav {gap: 0; justify-content: space-between}
+  .home-head nav button {font-size: 14px; gap: 4px}
+  .home-logo {font-size: 21px; gap: 5px}
+  .home-logo img {width: 34px}
+  .home-projects span, .home-projects b, .language svg:first-child {display: none}
+  .home-options .home-projects {width: 39px; height: 38px; padding: 0}
+  .winter-banner {padding: 26px 6% 122px; border-radius: 18px; background-image: linear-gradient(#053932 2%, #063a33f5 29%, #04332d73 56%, transparent 76%), url('/art/village.webp'); background-size: cover, auto 66%; background-position: center, right bottom}
+  .winter-banner h1 {font-size: clamp(31px,8.7vw,44px)}
+  .winter-banner p {font-size: 15px; margin: 10px 0 15px; max-width: 280px}
+  .banner-actions {gap: 8px}
+  .banner-actions button {padding: 0 12px; min-height: 43px; height: auto; font-size: 13px; gap: 6px}
+  .banner-actions svg {width: 17px; flex-shrink: 0}
+  .activity-list, .activity-list.expanded {grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px}
+  .activity-list button {font-size: 13px; gap: 8px; padding: 7px; border-radius: 12px}
+  .activity-list button svg:last-child {display: none}
+  .activity-art {width: 39px}
+  .expanded button {min-height: 88px}
+  .expanded .activity-art, .expanded button > svg:first-child {width: 48px; height: 48px}
+  .expanded button > svg:first-child {padding: 8px}
+  .home-title {font-size: 25px}
+  .home-gallery, .home-shell > .home-title {margin-top: 26px}
+  .gallery-heading {align-items: stretch; flex-direction: column; gap: 14px}
+  .home-search {width: 100%}
+  .home-filters {margin-block: 10px 13px; gap: 7px}
+  .home-filters > * {padding: 0 14px; height: 36px; font-size: 13px}
+  .card-library {grid-template-columns: repeat(2, minmax(0,1fr)); gap: 15px 12px}
+  .card-name {font-size: 13px; margin-top: 6px}
+  .card-print {border-radius: 11px}
+  .save-heart {top: 6px; right: 6px; width: 28px; height: 28px}
+  .save-heart svg {width: 15px}
+}
+@media (max-width: 370px) {
+  .home-logo {font-size: 18px}
+  .home-options {gap: 4px}
+  .home-head nav button {font-size: 12px}
+  .banner-actions button {padding: 0 7px; font-size: 12px}
+}
