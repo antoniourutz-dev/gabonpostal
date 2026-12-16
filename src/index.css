@@ -1,0 +1,141 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.theme-elegant, .theme-elegant *));
+
+@layer base {
+  :root {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Magic Mode: Deep Fir, Cherry Red, Warm Paper, Champagne Gold, Midnight Blue */
+    --bg-app: #F5F0E6;
+    --bg-workspace: #EAE2D3;
+    --bg-panel: #FAF7F0;
+    --bg-panel-elevated: #FFFFFF;
+    --bg-topbar: #0E2F24;
+    --bg-rail: #12372A;
+    --text-primary: #152620;
+    --text-secondary: #4D5E57;
+    --text-muted: #76857E;
+    --text-on-dark: #FAF7F0;
+    --border-subtle: rgba(14, 47, 36, 0.12);
+    --border-strong: rgba(14, 47, 36, 0.22);
+    --accent-primary: #B91C2E;
+    --accent-primary-hover: #9B1626;
+    --accent-gold: #C9A24D;
+    --accent-gold-soft: rgba(201, 162, 77, 0.16);
+    --accent-fir: #0E2F24;
+    --accent-midnight: #0D1B2A;
+    --shadow-soft: 0 8px 28px -8px rgba(14, 47, 36, 0.14);
+    --shadow-canvas: 0 24px 60px -12px rgba(13, 27, 42, 0.28), 0 4px 16px -4px rgba(13, 27, 42, 0.12);
+  }
+
+  .theme-elegant {
+    /* Elegant Mode: Refined Midnight Slate, Warm Parchment Ink, Champagne Hairlines */
+    --bg-app: #11151B;
+    --bg-workspace: #0B0E13;
+    --bg-panel: #161B23;
+    --bg-panel-elevated: #1D232E;
+    --bg-topbar: #0F1319;
+    --bg-rail: #12171F;
+    --text-primary: #F2EFE9;
+    --text-secondary: #B4BAC4;
+    --text-muted: #7B8391;
+    --text-on-dark: #F2EFE9;
+    --border-subtle: rgba(223, 192, 117, 0.14);
+    --border-strong: rgba(223, 192, 117, 0.28);
+    --accent-primary: #C9A24D;
+    --accent-primary-hover: #DFC075;
+    --accent-gold: #DFC075;
+    --accent-gold-soft: rgba(223, 192, 117, 0.14);
+    --accent-fir: #1A3A2E;
+    --accent-midnight: #0A1019;
+    --shadow-soft: 0 10px 30px -10px rgba(0, 0, 0, 0.55);
+    --shadow-canvas: 0 28px 70px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(223, 192, 117, 0.16);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-grain {
+  background-image:
+    radial-gradient(rgba(14, 47, 36, 0.035) 1px, transparent 0),
+    radial-gradient(rgba(201, 162, 77, 0.04) 1px, transparent 0);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+
+.theme-elegant .paper-grain {
+  background-image:
+    radial-gradient(rgba(223, 192, 117, 0.04) 1px, transparent 0),
+    radial-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 0);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Custom slim scrollbars for studio panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-gold);
+}
+
+/* Range inputs styled cleanly for studio controls */
+input[type='range'].studio-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+  outline: none;
+}
+
+input[type='range'].studio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent-gold);
+  border: 2px solid var(--bg-panel-elevated);
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
