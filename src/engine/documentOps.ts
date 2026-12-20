@@ -1,4 +1,4 @@
-import type { CanvasItem, ProjectDocument } from '../types/document';
+import type { CanvasItem, CardPage, ProjectDocument } from '../types/document';
 
 export interface HistoryState {
   past: ProjectDocument[];
@@ -190,17 +190,26 @@ export function serializeProject(doc: ProjectDocument): string {
   return JSON.stringify(doc, null, 2);
 }
 
+function validPage(page: Partial<CardPage> | null) {
+  return !!page && Array.isArray(page.items) && !!page.background && !!page.effects &&
+    [3, 5, 10, 15, 30].includes(page.duration!) &&
+    page.items.every(it => it?.animation && typeof it.id === 'string' &&
+      ['shape', 'svg', 'stroke', 'magic', 'photo', 'text'].includes(it.type) &&
+      (it.type !== 'text' || typeof it.text === 'string') &&
+      (it.type !== 'photo' || typeof it.assetKey === 'string') &&
+      ((it.type !== 'stroke' && it.type !== 'magic') || Array.isArray(it.points)));
+}
+
 export function deserializeProject(jsonText: string): ProjectDocument {
   const parsed = JSON.parse(jsonText) as Partial<ProjectDocument>;
-  if (!parsed || parsed.version !== '1.0.0' || !Array.isArray(parsed.items) ||
-      !parsed.background || !parsed.audio || !parsed.effects || typeof parsed.name !== 'string' ||
+  const index = parsed?.pageIndex ?? 0;
+  const others = parsed?.otherPages ?? [];
+  if (!parsed || parsed.otherPages === null || parsed.pageIndex === null || parsed.version !== '1.0.0' || !validPage(parsed) ||
+      !parsed.audio || typeof parsed.name !== 'string' ||
       !parsed.width || !parsed.height || !Number.isInteger(parsed.width) || !Number.isInteger(parsed.height) ||
-      parsed.width < 1 || parsed.height < 1 || !parsed.duration ||
-      parsed.items.some(it => !it?.animation || typeof it.id !== 'string' ||
-        !['shape', 'svg', 'stroke', 'magic', 'photo', 'text'].includes(it.type) ||
-        (it.type === 'text' && typeof it.text !== 'string') ||
-        (it.type === 'photo' && typeof it.assetKey !== 'string') ||
-        ((it.type === 'stroke' || it.type === 'magic') && !Array.isArray(it.points)))) {
+      parsed.width < 1 || parsed.height < 1 || parsed.width > 4096 || parsed.height > 4096 ||
+      !Array.isArray(others) || !Number.isInteger(index) || index < 0 || index > others.length ||
+      others.some(page => !validPage(page) || 'otherPages' in page || 'pageIndex' in page)) {
     throw new Error('Formato de proyecto Gabon Studio no válido.');
   }
   return parsed as ProjectDocument;

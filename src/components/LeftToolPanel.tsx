@@ -1,4 +1,6 @@
-import { fitPage, formats } from '../engine/layout';
+import { FormatOptions } from './DesignTools';
+import { resizeProject } from '../engine/pages';
+import { studioCopy } from '../i18n/studio';
 import { scenes, sceneUrl, type Scene } from '../templates/illustrations';
 import { useEffect, useState, useRef } from 'react';
 import {
@@ -72,7 +74,7 @@ import { HOLIDAY_MELODIES, audioEngine } from '../audio/audioEngine';
 import type { QuickMagicAction } from '../engine/magicComposer';
 import type { BrushSettings } from './CanvasStage';
 import { TemplateThumb } from './TemplateThumb';
-import { blobToDataUrl, saveBinaryBlob } from '../storage/projectDb';
+import { saveBinaryBlob } from '../storage/projectDb';
 
 interface LeftToolPanelProps {
   lang: Language;
@@ -86,11 +88,11 @@ interface LeftToolPanelProps {
   brush: BrushSettings;
   onChangeBrush: (patch: Partial<BrushSettings>) => void;
   selectedIds: string[];
-  onApplyTemplate: (tpl: TemplateDefinition) => void;
+  onApplyTemplate: (tpl: TemplateDefinition, action: 'insert' | 'replace' | 'file') => void;
   onUpdateDocument: (updater: (prev: ProjectDocument) => ProjectDocument) => void;
   onAddSvgAsset: (entry: SvgAssetManifestEntry) => void;
   onAddText: (preset?: Partial<TextItem>) => void;
-  onAddPhoto: (assetKey: string, dataUrl: string, mask: PhotoMaskType, name?: string) => void;
+  onAddPhoto: (file: File, mask: PhotoMaskType, replaceId?: string) => void;
   onAddCollage: (cols: number) => void;
   onLaunchWorkshop: (w: 'tree' | 'snowman' | 'snowglobe' | 'surprise' | 'crafts') => void;
   onQuickMagic: (action: QuickMagicAction) => void;
@@ -199,6 +201,8 @@ export function LeftToolPanel({
 }: LeftToolPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tplCategory, setTplCategory] = useState<'all' | TemplateCategory>('all');
+  const l = studioCopy[lang];
+  const [templateAction, setTemplateAction] = useState<'insert' | 'replace' | 'file'>('insert');
   const [tplQuery, setTplQuery] = useState('');
   const [fontCategory, setFontCategory] = useState<'all' | FontCategory>('all');
   const [charStyleFilter, setCharStyleFilter] = useState<'all' | CharacterArtStyle>('all');
@@ -217,6 +221,7 @@ export function LeftToolPanel({
   const [recording, setRecording] = useState(false);
   const [recordError, setRecordError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceId = useRef<string | undefined>(undefined);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   const railTabs: Array<{ id: EditorToolTab; label: string; icon: typeof LayoutGrid }> = [
@@ -234,12 +239,9 @@ export function LeftToolPanel({
     { id: 'music', label: t.tabMusic, icon: Music },
   ];
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const key = await saveBinaryBlob(file, file.name);
-    const dataUrl = await blobToDataUrl(file);
-    onAddPhoto(key, dataUrl, photoMask, file.name.replace(/\.[^.]+$/, ''));
+    if (file) onAddPhoto(file, photoMask, replaceId.current);
     e.target.value = '';
   };
 
@@ -510,45 +512,28 @@ export function LeftToolPanel({
                     type="text"
                     value={tplQuery}
                     onChange={(e) => setTplQuery(e.target.value)}
-                    placeholder={`Buscar entre ${TEMPLATES_CATALOG.length} plantillas...`}
-                    aria-label="Buscar plantillas"
+                    placeholder={l.search}
+                    aria-label={l.search}
                     className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
                     style={{ borderColor: 'var(--border-strong)' }}
                   />
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTplCategory('all')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                      tplCategory === 'all'
-                        ? 'bg-[#0E2F24] text-[#FAF7F0]'
-                        : 'bg-black/5 hover:bg-black/10'
-                    }`}
-                  >
-                    {t.allCategories} ({TEMPLATES_CATALOG.length})
-                  </button>
-                  {TEMPLATE_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setTplCategory(cat.id)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                        tplCategory === cat.id
-                          ? 'bg-[#0E2F24] text-[#FAF7F0]'
-                          : 'bg-black/5 hover:bg-black/10'
-                      }`}
-                    >
-                      {lang === 'eu' ? cat.eu : lang === 'en' ? cat.en : cat.es}
-                    </button>
-                  ))}
+                <div className="template-options">
+                  <select aria-label={t.tabTemplates} value={tplCategory} onChange={e => setTplCategory(e.target.value as TemplateCategory | 'all')}>
+                    <option value="all">{t.allCategories} ({TEMPLATES_CATALOG.length})</option>
+                    {TEMPLATE_CATEGORIES.map(c => <option value={c.id} key={c.id}>{c[lang]}</option>)}
+                  </select>
+                  <select aria-label={l.pages} value={templateAction} onChange={e => setTemplateAction(e.target.value as typeof templateAction)}>
+                    <option value="insert">{l.insert}</option><option value="replace">{l.replace}</option>
+                    <option value="file">{l.file}</option>
+                  </select>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   {filteredTemplates.map((tpl) => (
                     <button
                       key={tpl.id}
                       type="button"
-                      onClick={() => onApplyTemplate(tpl)}
+                      onClick={() => onApplyTemplate(tpl, templateAction)}
                       className="group flex flex-col rounded-lg overflow-hidden border text-left hover:border-[#C9A24D] transition-colors"
                       style={{
                         backgroundColor: 'var(--bg-panel-elevated)',
@@ -571,25 +556,9 @@ export function LeftToolPanel({
             {activeTab === 'backgrounds' && (
               <>
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold block">Formato del lienzo</label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {formats.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() =>
-                          onUpdateDocument((prev) => fitPage(prev, preset.w, preset.h))
-                        }
-                        className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                          doc.width === preset.w && doc.height === preset.h
-                            ? 'border-[#C9A24D] bg-[#C9A24D]/15 font-semibold'
-                            : 'border-transparent bg-black/5 hover:bg-black/10'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
+                  <h3 className="text-sm font-semibold">{l.format}</h3>
+                  <FormatOptions lang={lang} width={doc.width} height={doc.height}
+                    onPick={(w,h) => onUpdateDocument(prev => resizeProject(prev, w, h))} />
                 </div>
 
                 <div className="space-y-2">
@@ -1229,15 +1198,17 @@ export function LeftToolPanel({
                 />
                 <button
                   type="button"
-                  onClick={() => photoInputRef.current?.click()}
+                  onClick={() => { replaceId.current = undefined; photoInputRef.current?.click(); }}
                   className="w-full py-3 px-4 rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
                   style={{ backgroundColor: 'var(--accent-primary)' }}
                 >
                   <Upload className="w-4 h-4" />
                   {t.uploadPhoto}
                 </button>
+                {selectedItem?.type === 'photo' && !selectedItem.locked && <button type="button" className="w-full border rounded-xl py-3 text-sm"
+                  onClick={() => { replaceId.current = selectedItem.id; photoInputRef.current?.click(); }}>{l.swap}</button>}
                 <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {t.localProcessingNote}
+                  {l.drop} {t.localProcessingNote}
                 </p>
 
                 <div className="space-y-2">

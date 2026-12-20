@@ -19,7 +19,7 @@ import {
   Snowflake,
   UserRound,
   Wand2,
-  Type,
+  ImageIcon,
   ZoomIn,
   ZoomOut,
   Scan,
@@ -27,6 +27,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type {
+  Language,
   ActiveCanvasMode,
   CanvasItem,
   DrawStrokeItem,
@@ -72,6 +73,7 @@ export interface BrushSettings {
 }
 
 interface CanvasStageProps {
+  lang: Language;
   workspaceRef: React.RefObject<HTMLDivElement | null>;
   kids: boolean;
   doc: ProjectDocument;
@@ -100,7 +102,7 @@ interface CanvasStageProps {
   onFlip: (axis: 'x' | 'y') => void;
   onToggleLock: () => void;
   onDropAsset?: (assetId: string, canvasX: number, canvasY: number) => void;
-  onQuickDockAction?: (action: 'characters' | 'accessories' | 'lightsBrush' | 'snow' | 'greeting' | 'magic') => void;
+  onQuickDockAction?: (action: 'characters' | 'accessories' | 'lightsBrush' | 'photos' | 'magic') => void;
   t: {
     shakeGlobe: string;
     toggleLights: string;
@@ -109,7 +111,7 @@ interface CanvasStageProps {
 }
 
 export function CanvasStage({
-  workspaceRef, kids,
+  workspaceRef, kids, lang,
   doc,
   selectedIds,
   onSelectIds,
@@ -1268,7 +1270,7 @@ export function CanvasStage({
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-[#C9A24D]/18 transition-colors whitespace-nowrap"
             >
               <UserRound className="w-3.5 h-3.5 text-[#C9A24D]" />
-              Personajes
+              {{ es: 'Personajes', eu: 'Pertsonaiak', en: 'Characters' }[lang]}
             </button>
             <button
               type="button"
@@ -1276,7 +1278,7 @@ export function CanvasStage({
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-[#C9A24D]/18 transition-colors whitespace-nowrap"
             >
               <Crown className="w-3.5 h-3.5 text-[#C9A24D]" />
-              Accesorios
+              {{ es: 'Accesorios', eu: 'Osagarriak', en: 'Accessories' }[lang]}
             </button>
             <button
               type="button"
@@ -1286,25 +1288,15 @@ export function CanvasStage({
               }`}
             >
               <Wand2 className="w-3.5 h-3.5 text-[#C9A24D]" />
-              Pincel de luces
+              {{ es: 'Pincel de luces', eu: 'Argi-pintzela', en: 'Light brush' }[lang]}
             </button>
             <button
               type="button"
-              onClick={() => onQuickDockAction('snow')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                doc.effects.snow ? 'bg-[#173B5E] text-white' : 'hover:bg-[#C9A24D]/18'
-              }`}
-            >
-              <Snowflake className="w-3.5 h-3.5" />
-              Nieve
-            </button>
-            <button
-              type="button"
-              onClick={() => onQuickDockAction('greeting')}
+              onClick={() => onQuickDockAction('photos')}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-[#C9A24D]/18 transition-colors whitespace-nowrap"
             >
-              <Type className="w-3.5 h-3.5 text-[#C9A24D]" />
-              Texto
+              <ImageIcon className="w-3.5 h-3.5 text-[#C9A24D]" />
+              {{ es: 'Fotos', eu: 'Argazkiak', en: 'Photos' }[lang]}
             </button>
             <button
               type="button"
@@ -1313,7 +1305,7 @@ export function CanvasStage({
               style={{ backgroundColor: 'var(--accent-primary)' }}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              ¡Sorpréndeme!
+              {{ es: '¡Sorpréndeme!', eu: 'Harritu nazazu!', en: 'Surprise me!' }[lang]}
             </button>
           </div>
         )}

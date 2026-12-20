@@ -1,3 +1,4 @@
+import { applyDesign } from './pages';
 import {
   createDefaultAnimation,
   createEmptyDocument,
@@ -555,7 +556,7 @@ export function applyQuickMagicAction(
 
   switch (action) {
     case 'surprise':
-      return generateMagicChristmasCard(lang, Date.now());
+      return applyDesign(doc, generateMagicChristmasCard(lang, Date.now()));
 
     case 'changeStyle': {
       const styles: Array<{ font: string; texture: ProjectDocument['background']['texture']; effect: TextItem['textEffect'] }> = [

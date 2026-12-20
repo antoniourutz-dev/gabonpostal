@@ -5,10 +5,7 @@ import {
   FileDown,
   FileUp,
   FolderOpen,
-  Play,
-  RotateCcw,
   Share2,
-  Snowflake,
   Trash2,
   X,
   Check,
@@ -16,150 +13,21 @@ import {
 } from 'lucide-react';
 import type { Language, ProjectDocument, StoredProjectMeta } from '../types/document';
 import { TRANSLATIONS } from '../i18n/translations';
-import { renderDocumentToCanvas, sharedImageCache } from '../engine/renderer';
-import { audioEngine } from '../audio/audioEngine';
+import { pagesOf, totalDuration } from '../engine/pages';
+import { studioCopy, exportCopy } from '../i18n/studio';
+import { StudioDialog } from './StudioDialog';
+import { CardPreview } from './PageStrip';
 import {
   detectExportCapabilities,
   downloadBlob,
   exportAnimatedGif,
   exportPrintablePdf,
   exportStaticImage,
+  exportImageSet,
   exportVideoClip,
   shareBlobIfSupported,
   type ExportFormat,
 } from '../export/exportEngine';
-
-// ==================================================
-// 1. LIVE PREVIEW MODAL (USES SAME RENDER ENGINE AS EXPORT)
-// ==================================================
-
-interface PreviewModalProps {
-  doc: ProjectDocument;
-  onClose: () => void;
-}
-
-export function PreviewModal({ doc, onClose }: PreviewModalProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [shakeBoost, setShakeBoost] = useState(0);
-  const [timeSec, setTimeSec] = useState(0);
-  const startRef = useRef<number>(performance.now());
-  const shakeRef = useRef(0);
-  shakeRef.current = shakeBoost;
-
-  useEffect(() => {
-    let rafId = 0;
-    let alive = true;
-    startRef.current = performance.now();
-
-    sharedImageCache.preloadDocument(doc).then(() => {
-      if (!alive) return;
-      audioEngine.startMixPlayback(doc.audio, doc.duration);
-
-      const tick = (now: number) => {
-        if (!alive) return;
-        const t = ((now - startRef.current) / 1000) % doc.duration;
-        setTimeSec(t);
-        const canvas = canvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            renderDocumentToCanvas(ctx, doc, t, {
-              isPlaying: true,
-              shakeBoost: shakeRef.current,
-            });
-            ctx.restore();
-          }
-        }
-        if (shakeRef.current > 0.01) {
-          setShakeBoost((s) => Math.max(0, s * 0.985));
-        }
-        rafId = requestAnimationFrame(tick);
-      };
-      rafId = requestAnimationFrame(tick);
-    });
-
-    return () => {
-      alive = false;
-      cancelAnimationFrame(rafId);
-      audioEngine.stopAll();
-    };
-  }, [doc]);
-
-  const handleReplay = () => {
-    startRef.current = performance.now();
-    audioEngine.startMixPlayback(doc.audio, doc.duration);
-  };
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Vista previa animada"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-    >
-      <div
-        className="w-full max-w-4xl rounded-2xl overflow-hidden border shadow-2xl flex flex-col"
-        style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
-      >
-        <div
-          className="px-3 py-3 flex flex-wrap items-center justify-between border-b gap-2"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-display font-semibold text-sm">{doc.name}</span>
-            <span className="font-mono-tabular text-xs opacity-70">
-              {timeSec.toFixed(1)}s / {doc.duration}s
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {doc.snowglobe?.enabled && (
-              <button
-                type="button"
-                onClick={() => setShakeBoost(1.2)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
-              >
-                <Snowflake className="w-3.5 h-3.5" />
-                Agitar bola
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleReplay}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-black/10 hover:bg-black/15"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Repetir
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar vista previa"
-              className="p-1.5 rounded-lg hover:bg-black/10"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="p-6 flex items-center justify-center bg-[#0B0E13]">
-          <canvas
-            ref={canvasRef}
-            width={doc.width}
-            height={doc.height}
-            className="max-w-full max-h-[70vh] rounded-lg shadow-2xl object-contain"
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==================================================
-// 2. REAL EXPORT MODAL (PNG, JPEG, GIF, WebM/MP4, PDF)
-// ==================================================
 
 interface ExportModalProps {
   lang: Language;
@@ -170,6 +38,12 @@ interface ExportModalProps {
 export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
   const t = TRANSLATIONS[lang];
   const caps = detectExportCapabilities();
+  const labels = studioCopy[lang];
+  const pages = pagesOf(doc);
+  const [whole, setWhole] = useState(pages.length > 1);
+  const output = whole ? doc : pages[doc.pageIndex ?? 0];
+  const total = totalDuration(pages);
+
 
   const [format, setFormat] = useState<ExportFormat>('png');
   const [scale, setScale] = useState<number>(2);
@@ -188,11 +62,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
   const [lines, setLines] = useState('');
   const messages = lines.split('\n').map(s => s.trim()).filter(Boolean);
   const invalidSeries = format === 'pdf' && !!field && (!messages.length || messages.length > 30);
-  const printLabels = {
-    es: ['Personalizar en serie', 'Una sola postal', 'Sustituye el texto elegido con una dedicatoria por línea. Cada una se imprimirá en una página A5.', 'páginas'],
-    eu: ['Sorta pertsonalizatu', 'Postal bakarra', 'Idatzi mezu bat lerro bakoitzean aukeratutako testuaren ordez. Mezu bakoitza A5 orri batean inprimatuko da.', 'orrialde'],
-    en: ['Personalize a set', 'Single card', 'Replace the selected text with one message per line. Each card prints on a separate A5 page.', 'pages'],
-  }[lang];
+  const out = exportCopy[lang];
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const safeBaseName = (doc.name || 'gabon-studio-postal')
@@ -210,34 +80,31 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
     try {
       let blob: Blob;
-      const ext: string = format;
+      const ext = whole && (format === 'png' || format === 'jpeg') ? 'zip' : format;
+      const seconds = whole ? total : duration;
 
       if (format === 'png' || format === 'jpeg') {
-        blob = await exportStaticImage(doc, {
-          format,
-          scale,
-          quality,
-          transparentBg,
-          timeSec: 0,
-        });
+        const settings = { format, scale, quality, transparentBg, timeSec: 0 } as const;
+        blob = whole ? await exportImageSet(doc, settings, controller.signal, setProgress)
+          : await exportStaticImage(output, settings);
         setProgress(100);
       } else if (format === 'pdf') {
-        blob = await exportPrintablePdf(doc, 0, field ? {
+        blob = await exportPrintablePdf(output, 0, field ? {
           field, messages, signal: controller.signal, progress: setProgress,
-        } : undefined);
+        } : undefined, { signal: controller.signal, progress: setProgress });
         setProgress(100);
       } else if (format === 'gif') {
-        blob = await exportAnimatedGif(doc, {
-          duration,
-          fps: 12,
+        blob = await exportAnimatedGif(output, {
+          duration: seconds,
+          fps: 10,
           maxWidth: scale >= 2 ? 720 : 540,
           onProgress: setProgress,
           signal: controller.signal,
         });
       } else {
-        blob = await exportVideoClip(doc, {
+        blob = await exportVideoClip(output, {
           format,
-          duration,
+          duration: seconds,
           fps: 24,
           scale: Math.min(1.5, scale === 1 ? 0.75 : 1),
           includeAudio,
@@ -247,7 +114,8 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
       }
 
       controller.signal.throwIfAborted();
-      const filename = `${safeBaseName}.${ext}`;
+      const suffix = !whole && pages.length > 1 ? `-${(doc.pageIndex ?? 0) + 1}` : '';
+      const filename = `${safeBaseName}${suffix}.${ext}`;
       downloadBlob(blob, filename);
       setLastResult({ blob, filename, sizeKb: Math.max(1, Math.round(blob.size / 1024)) });
     } catch (err) {
@@ -266,27 +134,24 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
   const handleShare = async () => {
     if (!lastResult) return;
-    await shareBlobIfSupported(lastResult.blob, lastResult.filename, doc.name);
+    if (!await shareBlobIfSupported(lastResult.blob, lastResult.filename, doc.name)) {
+      setErrorMsg({ es: 'No se ha compartido. Puedes enviar el archivo descargado.', eu: 'Ez da partekatu. Bidali deskargatutako fitxategia.', en: 'Not shared. You can send the downloaded file.' }[lang]);
+    }
   };
 
   const formatCards: Array<{ id: ExportFormat; label: string; desc: string; disabled?: boolean }> = [
-    { id: 'png', label: 'PNG', desc: 'Alta nitidez · Transparencia opcional' },
-    { id: 'jpeg', label: 'JPEG', desc: 'Ligero para enviar por mensajería' },
-    { id: 'gif', label: 'GIF Animado', desc: 'Animación sin sonido' },
-    { id: 'webm', label: 'Vídeo WebM', desc: caps.canWebm ? 'Animación + audio real' : 'No soportado', disabled: !caps.canWebm },
-    { id: 'mp4', label: 'Vídeo MP4', desc: caps.canMp4 ? 'Codificador nativo disponible' : 'Requiere códec MP4 nativo', disabled: !caps.canMp4 },
-    { id: 'pdf', label: 'PDF Impresión', desc: 'Listo para imprimir en A5' },
+    { id: 'png', label: 'PNG', desc: out.png },
+    { id: 'jpeg', label: 'JPEG', desc: out.jpeg },
+    { id: 'gif', label: out.gif, desc: out.silent },
+    { id: 'webm', label: out.video + ' WebM', desc: caps.canWebm ? out.sound : out.unsupported, disabled: !caps.canWebm },
+    { id: 'mp4', label: out.video + ' MP4', desc: caps.canMp4 ? out.sound : out.unsupported, disabled: !caps.canMp4 },
+    { id: 'pdf', label: out.pdf, desc: out.print },
   ];
 
   const isAnimated = format === 'gif' || format === 'webm' || format === 'mp4';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.exportTitle}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-    >
+    <StudioDialog title={t.exportTitle} onClose={onClose} className="export-window">
       <div
         className="w-full max-w-xl max-h-[92dvh] rounded-2xl border shadow-2xl overflow-y-auto"
         style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
@@ -299,15 +164,28 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar ventana de exportación"
+            aria-label={labels.close}
             className="p-1.5 rounded-lg hover:bg-black/10"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
-          {/* Format Grid */}
+        <div className="p-5 space-y-5" onChange={() => setLastResult(null)}>
+          <div className="export-summary">
+            <CardPreview doc={whole ? pages[0] : doc} />
+            <div>
+              <strong>{doc.name}</strong>
+              {pages.length > 1 && <select aria-label={labels.pages} value={Number(whole)} disabled={exporting}
+                onChange={e => { setWhole(e.target.value === '1'); setLastResult(null); }}>
+                <option value="1">{labels.all} ({pages.length})</option>
+                <option value="0">{labels.current} ({(doc.pageIndex ?? 0) + 1})</option>
+              </select>}
+              <small>{isAnimated ? (whole ? total : duration) + ' s' : format === 'pdf'
+                ? 'A5 · ' + ((whole ? pages.length : 1) * (field ? messages.length : 1)) + ' ' + out.pages
+                : (whole ? 'ZIP · ' : '') + doc.width * scale + ' × ' + doc.height * scale + ' px'}</small>
+            </div>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {formatCards.map((fc) => (
               <button
@@ -337,23 +215,23 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
           {format === 'pdf' && fields.length > 0 && (
             <div className="space-y-3 text-sm">
-              <label className="block font-semibold">{printLabels[0]}
+              <label className="block font-semibold">{out.series}
                 <select value={field} disabled={exporting} onChange={event => {
                   setField(event.target.value);
                   setLastResult(null);
                 }} className="block mt-2 w-full border rounded-lg p-2 font-normal bg-transparent">
-                  <option value="">{printLabels[1]}</option>
+                  <option value="">{out.single}</option>
                   {fields.map((item, index) => <option key={item.id} value={item.id}>
                     {index + 1} · {item.type === 'text' ? item.text : item.name}
                   </option>)}
                 </select>
               </label>
-              {field && <label className="block">{printLabels[2]}
+              {field && <label className="block">{out.hint}
                 <textarea rows={4} disabled={exporting} value={lines} placeholder={'Ane\nMikel\nAmaya'}
                   onChange={event => { setLines(event.target.value); setLastResult(null); }}
                   className="block mt-2 mb-1 w-full border rounded-lg p-2 bg-transparent" />
                 <span aria-live="polite" className={invalidSeries ? 'text-red-600' : ''}>
-                  {messages.length} / 30 {printLabels[3]}
+                  {messages.length} / 30 {out.copies}
                 </span>
               </label>}
             </div>
@@ -361,7 +239,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
           {format !== 'pdf' && <div className="grid grid-cols-2 gap-4 text-xs">
             <label className="space-y-1.5">
-              <span className="font-semibold block">Resolución</span>
+              <span className="font-semibold block">{out.size}</span>
               <select
                 value={scale}
                 disabled={exporting}
@@ -371,13 +249,13 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
               >
                 <option value={1}>{format === 'gif' ? '540 px' : isAnimated ? '75%' : `1× (${doc.width}×${doc.height})`}</option>
                 <option value={2}>{format === 'gif' ? '720 px' : isAnimated ? '100%' : `2× (${doc.width * 2}×${doc.height * 2})`}</option>
-                {!isAnimated && <option value={3}>Ultra impresión 3x</option>}
+                {!isAnimated && <option value={3}>3× ({doc.width * 3}×{doc.height * 3})</option>}
               </select>
             </label>
 
-            {isAnimated ? (
+            {isAnimated ? (whole ? <p>{labels.all} · {total}s</p> :
               <label className="space-y-1.5">
-                <span className="font-semibold block">Duración de clip</span>
+                <span className="font-semibold block">{out.duration}</span>
                 <select
                   value={duration}
                   disabled={exporting}
@@ -385,18 +263,19 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                   className="w-full px-2.5 py-2 rounded-lg border bg-transparent font-mono-tabular"
                   style={{ borderColor: 'var(--border-strong)' }}
                 >
-                  <option value={3}>3 segundos</option>
-                  <option value={5}>5 segundos</option>
-                  <option value={10}>10 segundos</option>
-                  <option value={15}>15 segundos</option>
-                  <option value={30}>30 segundos</option>
+                  <option value={3}>3 s</option>
+                  <option value={5}>5 s</option>
+                  <option value={10}>10 s</option>
+                  <option value={15}>15 s</option>
+                  <option value={30}>30 s</option>
                 </select>
               </label>
             ) : format === 'jpeg' && (
               <label className="space-y-1.5">
-                <span className="font-semibold block">Calidad ({Math.round(quality * 100)}%)</span>
+                <span className="font-semibold block">{out.quality} ({Math.round(quality * 100)}%)</span>
                 <input
                   type="range"
+                  disabled={exporting}
                   min={60}
                   max={100}
                   value={Math.round(quality * 100)}
@@ -409,9 +288,10 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
           {format === 'png' && (
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="font-medium">Fondo transparente (PNG sin fondo)</span>
+              <span className="font-medium">{out.clear}</span>
               <input
                 type="checkbox"
+                disabled={exporting}
                 checked={transparentBg}
                 onChange={(e) => setTransparentBg(e.target.checked)}
                 className="accent-[#C9A24D] w-4 h-4"
@@ -421,9 +301,10 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
 
           {(format === 'webm' || format === 'mp4') && (
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="font-medium">Incluir música y grabación de voz en el vídeo</span>
+              <span className="font-medium">{out.soundtrack}</span>
               <input
                 type="checkbox"
+                disabled={exporting}
                 checked={includeAudio}
                 onChange={(e) => setIncludeAudio(e.target.checked)}
                 className="accent-[#C9A24D] w-4 h-4"
@@ -458,7 +339,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
               <div className="flex items-center gap-2 min-w-0">
                 <Check className="w-4 h-4 shrink-0 text-emerald-700" />
                 <span className="truncate font-medium">
-                  Exportado: {lastResult.filename} ({lastResult.sizeKb} KB)
+                  {out.done} · {lastResult.filename} ({lastResult.sizeKb} KB)
                 </span>
               </div>
               {caps.canShareFiles && (
@@ -490,7 +371,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
                   onClick={onClose}
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-black/5 hover:bg-black/10"
                 >
-                  Cerrar
+                  {labels.close}
                 </button>
                 <button
                   type="button"
@@ -507,7 +388,7 @@ export function ExportModal({ lang, doc, onClose }: ExportModalProps) {
           </div>
         </div>
       </div>
-    </div>
+    </StudioDialog>
   );
 }
 
@@ -545,6 +426,11 @@ export function ProjectsModal({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editVal, setEditVal] = useState('');
 
+  const labels = studioCopy[lang];
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('recent');
+  const matches = projects.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  if (sort === 'name') matches.sort((a, b) => a.name.localeCompare(b.name, lang));
   const [fileError, setFileError] = useState(false);
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -557,12 +443,7 @@ export function ProjectsModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.projectsTitle}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-    >
+    <StudioDialog title={t.projectsTitle} onClose={onClose} className="projects-window">
       <div
         className="w-full max-w-3xl max-h-[85vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
         style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }}
@@ -589,7 +470,7 @@ export function ProjectsModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar proyectos"
+              aria-label={labels.close}
               className="p-1.5 rounded-lg hover:bg-black/10"
             >
               <X className="w-4 h-4" />
@@ -597,15 +478,22 @@ export function ProjectsModal({
           </div>
         </div>
 
+        {!!projects.length && <div className="project-search">
+          <input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={e => setQuery(e.target.value)} />
+          <select aria-label={labels.sort} value={sort} onChange={e => setSort(e.target.value)}>
+            <option value="recent">{labels.latest}</option><option value="name">{labels.name}</option>
+          </select>
+        </div>}
         {fileError && <p role="alert" className="px-5 py-3 text-red-600">
           {{ es: 'Revisa el archivo de la postal y vuelve a intentarlo.', eu: 'Egiaztatu fitxategia eta saiatu berriro.', en: 'Check the project file and try again.' }[lang]}
         </p>}
         <div className="flex-1 overflow-y-auto p-5">
+          {!!projects.length && !matches.length && <p role="status">0 {labels.results}</p>}
           {projects.length === 0 ? (
             <div className="py-16 text-center text-sm opacity-65">{t.projectsEmpty}</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {projects.map((p) => (
+              {matches.map((p) => (
                 <div
                   key={p.id}
                   className={`rounded-xl border overflow-hidden flex flex-col ${
@@ -622,7 +510,7 @@ export function ProjectsModal({
                     className="aspect-[4/3] w-full bg-[#0E2F24] overflow-hidden relative"
                   >
                     {p.thumbnailDataUrl ? (
-                      <img src={p.thumbnailDataUrl} alt={p.name} className="w-full h-full object-cover" />
+                      <img src={p.thumbnailDataUrl} alt={p.name} className="w-full h-full object-contain" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs text-white/60">
                         {p.name}
@@ -655,7 +543,7 @@ export function ProjectsModal({
                       <div className="text-sm font-semibold truncate">{p.name}</div>
                     )}
                     <div className="text-[11px] font-mono-tabular" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(p.updatedAt).toLocaleDateString()} · {p.width}×{p.height}
+                      {new Date(p.updatedAt).toLocaleDateString()} · {p.width}×{p.height} · {p.pageCount} {p.pageCount === 1 ? labels.page : labels.pages}
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                       <button
@@ -712,6 +600,6 @@ export function ProjectsModal({
           )}
         </div>
       </div>
-    </div>
+    </StudioDialog>
   );
 }

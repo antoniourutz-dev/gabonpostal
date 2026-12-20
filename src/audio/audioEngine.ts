@@ -100,6 +100,7 @@ export const HOLIDAY_MELODIES: HolidayMelodyPreset[] = [
 
 class GabonAudioEngine {
   private ctx: AudioContext | null = null;
+  private mixId = 0;
   private activeNodes: AudioNode[] = [];
   private timers: number[] = [];
   private mediaRecorder: MediaRecorder | null = null;
@@ -161,6 +162,7 @@ class GabonAudioEngine {
   }
 
   stopAll() {
+    this.mixId++;
     this.timers.forEach((id) => window.clearTimeout(id));
     this.timers = [];
     this.activeNodes.forEach((n) => {
@@ -179,9 +181,13 @@ class GabonAudioEngine {
   async startMixPlayback(
     config: AudioTrackConfig,
     durationSec: number,
-    destinationNode?: AudioNode
+    destinationNode?: AudioNode,
+    offset = 0
   ): Promise<void> {
     this.stopAll();
+    const mix = this.mixId;
+    durationSec -= offset;
+    if (durationSec <= 0) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -205,12 +211,13 @@ class GabonAudioEngine {
         try {
           const arr = await blob.arrayBuffer();
           const decoded = await ctx.decodeAudioData(arr);
+          if (mix !== this.mixId) return;
           const src = ctx.createBufferSource();
           src.buffer = decoded;
           const trimStart = Math.max(0, Math.min(config.trimStart || 0, decoded.duration - 0.2));
-          const playDur = Math.min(durationSec, Math.max(0.2, (config.trimEnd || durationSec) - trimStart));
+          const playDur = Math.min(durationSec, (config.trimEnd || decoded.duration) - trimStart - offset);
           src.connect(masterGain);
-          src.start(now, trimStart, playDur);
+          if (playDur > 0) src.start(now, trimStart + offset, playDur);
           this.activeNodes.push(src);
         } catch {
           // Ignore unsupported audio file format
@@ -223,12 +230,12 @@ class GabonAudioEngine {
         const secPerBeat = 60 / preset.tempo;
         const loopBeats = Math.max(12, ...preset.notes.map((n) => n.beat + n.dur));
         const loopSec = loopBeats * secPerBeat;
-        const loops = Math.ceil(durationSec / loopSec) + 1;
+        const loops = Math.ceil((durationSec + offset) / loopSec) + 1;
 
         for (let l = 0; l < loops; l++) {
           for (const note of preset.notes) {
-            const startOffset = l * loopSec + note.beat * secPerBeat;
-            if (startOffset >= durationSec) continue;
+            const startOffset = l * loopSec + note.beat * secPerBeat - offset;
+            if (startOffset < 0 || startOffset >= durationSec) continue;
             const noteDur = Math.min(note.dur * secPerBeat, durationSec - startOffset);
             const osc = ctx.createOscillator();
             const env = ctx.createGain();
@@ -254,13 +261,14 @@ class GabonAudioEngine {
         try {
           const arr = await voiceBlob.arrayBuffer();
           const decoded = await ctx.decodeAudioData(arr);
+          if (mix !== this.mixId) return;
           const vSrc = ctx.createBufferSource();
           const vGain = ctx.createGain();
           vGain.gain.setValueAtTime(config.voiceVolume ?? 0.9, now);
           vSrc.buffer = decoded;
           vSrc.connect(vGain);
           vGain.connect(out);
-          vSrc.start(now, 0, Math.min(durationSec, decoded.duration));
+          if (offset < decoded.duration) vSrc.start(now, offset, Math.min(durationSec, decoded.duration - offset));
           this.activeNodes.push(vSrc, vGain);
         } catch {
           // Ignore decode failure

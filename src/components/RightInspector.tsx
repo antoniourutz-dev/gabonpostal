@@ -1,3 +1,4 @@
+import { TextStyles } from './DesignTools';
 import { Personalize } from './Personalize';
 import { useRef, useState } from 'react';
 import {
@@ -123,6 +124,7 @@ export function RightInspector({
         {!item ? (
           <div className="space-y-3 text-xs">
             <Personalize doc={doc} lang={lang} onUpdateDocument={onUpdateDocument} />
+            <TextStyles doc={doc} lang={lang} update={onUpdateDocument} />
             <div className="font-semibold">Resumen de la composición</div>
             <div className="grid grid-cols-2 gap-2 font-mono-tabular">
               <div className="p-2 rounded-lg bg-black/5">
