@@ -1,3 +1,4 @@
+import { pageContent } from '../engine/pages';
 import { scenes, type Scene } from './illustrations';
 import type { Language } from '../types/document';
 import {
@@ -12,6 +13,11 @@ import {
   type ShapeItem,
   type MagicStrokeItem,
 } from '../types/document';
+
+// In January keep the season that began in December.
+const today = new Date();
+const christmas = today.getFullYear() - Number(today.getMonth() === 0);
+const newYear = christmas + 1;
 
 export type TemplateCategory =
   | 'belen'
@@ -38,6 +44,7 @@ export interface TemplateDefinition {
   accentColor: string;
   previewBg: string;
   featured?: boolean;
+  hasInside?: boolean;
   build: (lang?: Language) => ProjectDocument;
 }
 
@@ -322,7 +329,7 @@ const paintedCollection = [
   illustrated('newyear', 'elegante', '#0b0c14', lang => [
     lettering({ es: 'FELIZ AÑO NUEVO', eu: 'URTE BERRI ON', en: 'HAPPY NEW YEAR' }[lang],
       600, 312, 756, 45, 'Montserrat', gilded, 10),
-    lettering(String(new Date().getFullYear() + 1), 600, 488, 930, 232, 'Bodoni Moda', cream),
+    lettering(String(newYear), 600, 488, 930, 232, 'Bodoni Moda', cream),
     sparkle(600, 668, gilded),
   ]),
   illustrated('santa', 'vintage', '#ff9fa4', () => [0, 1, 2].map(n => ({
@@ -337,8 +344,118 @@ const paintedCollection = [
   ], 0.23),
 ];
 
+const notes = {
+  es: ['Para ti', 'Que esta Navidad nos regale más tiempo\npara estar juntos, sin mirar el reloj.', 'Con todo mi cariño'],
+  eu: ['Zuretzat', 'Gabon hauetan, izan dezagula elkarrekin\negoteko denbora, erlojuari begiratu gabe.', 'Maitasun osoz'],
+  en: ['For you', 'May Christmas bring us more time together,\nwith no need to watch the clock.', 'With all my love'],
+};
+
+export function messagePage(lang: Language, scene?: Scene, lines = notes[lang]) {
+  const dark = scene === 'newyear' || scene === 'bethlehem' || scene === 'aurora';
+  const ink = dark ? cream : '#183e34';
+  const foil = dark ? gilded : '#a4293d';
+  const paper = dark ? '#0a2439' : '#fff8e9';
+  return makeDoc(lines[0], { kind: 'solid', color: paper, color2: paper, texture: dark ? 'stars' : 'paper',
+    textureOpacity: 0.26, angle: 0 }, [
+    shapeItem('rect', 'Marco', 43, 43, 1114, 814, { fill: 'transparent', stroke: '#c19b58', strokeWidth: 3, cornerRadius: 0 }),
+    svgItem('star_bethlehem', 'Estrella', 550, 93, 100, 100),
+    lettering(lines[0], 600, 284, 980, 118, 'Great Vibes', foil),
+    textItem(lines[1], 97, 383, 1006, 190, { fontFamily: 'Lora', fontWeight: '400', fontSize: 46, lineHeight: 1.4, fill: ink }),
+    svgItem('elegant_divider', 'Filigrana', 425, 587, 350, 50),
+    lettering(lines[2], 600, 718, 930, 63, 'Caveat', foil, 0, '700'),
+  ], { snow: 0, goldParticles: 0.06, bokehLights: 0 });
+}
+
+type Edition = {
+  scene: Scene;
+  category: TemplateCategory;
+  // Title, cover lines, then inside heading, message and signature.
+  copy: Record<Language, string[]>;
+  cover: (lines: string[]) => CanvasItem[];
+};
+
+const editions: Edition[] = [
+  {
+    scene: 'spruce', category: 'familiar',
+    copy: {
+      es: ['Cena de Nochebuena', 'Te esperamos', 'en casa', '24 DIC   ·   21:00', 'Una mesa más larga', 'Nosotros ponemos la cena.\nTú trae una historia para el brindis.', 'Confírmanos si vienes'],
+      eu: ['Gabon-gaueko afaria', 'Zure zain', 'etxean', 'ABEN 24   ·   21:00', 'Denok mahai berean', 'Guk afaria prestatuko dugu.\nZuk ekarri istorio bat topa egiteko.', 'Esan etorriko zaren'],
+      en: ['Christmas Eve dinner', 'Come over', 'for dinner', 'DEC 24   ·   9 PM', 'A seat for you', 'Dinner is on us. Bring a story\nto share when we raise a glass.', 'Let us know if you can come'],
+    },
+    cover: s => [lettering(s[1], 315, 295, 540, 75, 'Lora', '#204a32'),
+      lettering(s[2], 317, 432, 550, 150, 'Great Vibes', '#a52831'),
+      lettering(s[3], 319, 590, 490, 38, 'Montserrat', '#204a32', 5, '700')],
+  },
+  {
+    scene: 'newyear', category: 'elegante',
+    copy: {
+      es: ['Invitación de fin de año', 'CUENTA ATRÁS', 'Brindemos', '31 DICIEMBRE', 'A medianoche', 'Doce uvas, un brindis y un deseo.\nTe esperamos a las once en casa.', 'Por todo lo que viene'],
+      eu: ['Urtezahar gaueko gonbita', 'ATZERA KONTAKETA', 'Topa!', 'ABENDUAK 31', 'Gauerdian', 'Hamabi mahats, topa bat eta desio bat.\nHamaiketan etxean elkartuko gara.', 'Etorriko den guztiagatik'],
+      en: ['New Year’s Eve invitation', 'COUNTDOWN', 'Cheers!', 'DECEMBER 31', 'At midnight', 'Twelve grapes, a toast and a wish.\nJoin us at home at eleven.', 'Here’s to what comes next'],
+    },
+    cover: s => [lettering(s[1], 600, 291, 810, 45, 'Montserrat', gilded, 10),
+      lettering(s[2], 600, 457, 850, 177, 'Great Vibes', cream),
+      lettering(s[3], 600, 615, 790, 41, 'Montserrat', gilded, 6, '700')],
+  },
+  {
+    scene: 'deer', category: 'elegante',
+    copy: {
+      es: ['Gracias, equipo', 'ESTE AÑO', 'Gracias', 'POR HACERLO POSIBLE', 'A todo el equipo', 'Cada pequeño gesto ha contado.\nGracias por cuidar de este proyecto.', 'Felices fiestas'],
+      eu: ['Eskerrik asko, taldekideok', 'AURTEN ERE', 'Mila esker', 'POSIBLE EGITEAGATIK', 'Talde osoari', 'Keinu txiki bakoitzak izan du garrantzia.\nEskerrik asko proiektu hau zaintzeagatik.', 'Jai zoriontsuak'],
+      en: ['Team appreciation', 'THIS YEAR', 'Thank you', 'FOR MAKING IT HAPPEN', 'To the whole team', 'Every small gesture mattered.\nThank you for taking care of this project.', 'Happy holidays'],
+    },
+    cover: s => [lettering(s[1], 600, 218, 790, 40, 'Montserrat', gilded, 12),
+      lettering(s[2], 600, 379, 864, 168, 'Bodoni Moda', cream),
+      lettering(s[3], 600, 551, 828, 39, 'Montserrat', gilded, 7)],
+  },
+  {
+    scene: 'aurora', category: 'fotografica',
+    copy: {
+      es: ['Bajo la misma estrella', 'A tu lado', 'OTRA NAVIDAD', '', 'Mi deseo', 'De todos los lugares donde podría estar,\nmi favorito sigue siendo a tu lado.', 'Feliz Navidad'],
+      eu: ['Izar beraren azpian', 'Zure ondoan', 'BESTE GABON BATZUK', '', 'Nire desioa', 'Egon nintekeen leku guztien artean,\nzure ondoan egotea dut gogokoen.', 'Eguberri on'],
+      en: ['Under the same star', 'By your side', 'ANOTHER CHRISTMAS', '', 'My wish', 'Of all the places I could be,\nmy favorite is still by your side.', 'Merry Christmas'],
+    },
+    cover: s => [shapeItem('circle', 'Foto', 155, 210, 405, 405,
+      { fill: cream, stroke: gilded, strokeWidth: 7, photoSlot: 'circle' }),
+      lettering(s[1], 831, 366, 455, 106, 'Great Vibes', cream),
+      lettering(s[2], 833, 495, 435, 29, 'Montserrat', cream, 5, '700')],
+  },
+  {
+    scene: 'gabon', category: 'vasca',
+    copy: {
+      es: ['Carta a Olentzero', 'Kaixo,', 'Olentzero!', '', 'Este año me gustaría…', 'Una tarde de juegos en familia\ny un cuento antes de dormir.', 'Eskerrik asko!'],
+      eu: ['Olentzerori gutuna', 'Kaixo,', 'Olentzero!', '', 'Aurten nahi dudana…', 'Arratsalde bat familian jolasteko\neta ipuin bat oheratu aurretik.', 'Eskerrik asko!'],
+      en: ['Letter to Olentzero', 'Kaixo,', 'Olentzero!', '', 'This year I’d love…', 'An afternoon of family games\nand a story before bedtime.', 'Eskerrik asko!'],
+    },
+    cover: s => [lettering(s[1], 324, 127, 535, 105, 'Fredoka', '#214838', 0, '700'),
+      lettering(s[2], 328, 256, 549, 120, 'Caveat', '#a42e24', 0, '700'), sparkle(212, 362, '#c69238')],
+  },
+  {
+    scene: 'sled', category: 'divertida',
+    copy: {
+      es: ['Vale por una aventura', '¡Vale por un día de nieve!', '', '', 'Prepara los guantes', 'El plan incluye trineo, guerra de bolas\ny dos tazas de chocolate caliente.', 'Canjeable en la próxima nevada'],
+      eu: ['Abentura baterako txartela', 'Egun bat elurretan!', '', '', 'Prestatu eskularruak', 'Leran ibiliko gara, elur-bolak botako ditugu\neta txokolate beroa hartuko dugu.', 'Hurrengo elurtean erabiltzeko'],
+      en: ['Snow day voucher', 'One snow day for you!', '', '', 'Pack your mittens', 'Includes sledding, a snowball fight\nand two mugs of hot chocolate.', 'Redeem on the next snowy day'],
+    },
+    cover: s => [lettering(s[1], 600, 178, 990, 98, 'Chewy', cream), sparkle(164, 292, gilded), sparkle(1020, 266, cream)],
+  },
+];
+
+const keepsakes: TemplateDefinition[] = editions.map(({ scene, category, copy, cover }) => ({
+  id: 'album_' + scene, name: copy.es[0], nameEu: copy.eu[0], nameEn: copy.en[0],
+  category, categoryLabel: TEMPLATE_CATEGORIES.find(c => c.id === category)!.es,
+  previewBg: '#153d32', accentColor: gilded, hasInside: true,
+  build: (lang = 'es') => {
+    const front = paintedCollection.find(template => template.id === 'illustration_' + scene)!.build(lang);
+    const lines = copy[lang];
+    return { ...front, name: lines[0], items: cover(lines), pageIndex: 0,
+      otherPages: [pageContent(messagePage(lang, scene, lines.slice(4)))] };
+  },
+}));
+
 export const TEMPLATES_CATALOG: TemplateDefinition[] = [
-  ...paintedCollection,
+  ...paintedCollection.slice(0, 4), ...keepsakes.slice(0, 3), paintedCollection[4],
+  ...paintedCollection.slice(5, 9), ...keepsakes.slice(3), ...paintedCollection.slice(9),
   // 1-2. NAVIDAD VASCA
   {
     id: 'tpl_vasca_olentzero',
@@ -418,7 +535,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             lineHeight: 1.5,
           }),
           svgItem('elegant_divider', 'Filigrana', 615, 515, 340, 45, { colorOverrides: { primary: '#C9A24D' } }),
-          textItem('2026 · EUSKAL HERRIA', 615, 580, 380, 40, {
+          textItem(`${christmas} · EUSKAL HERRIA`, 615, 580, 380, 40, {
             fontFamily: 'Montserrat',
             fontSize: 18,
             letterSpacing: 4,
@@ -665,7 +782,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             fontSize: 54,
             fill: '#183C2E',
           }),
-          textItem('FELICES FIESTAS · 2026', 250, 650, 700, 56, {
+          textItem(`FELICES FIESTAS · ${christmas}`, 250, 650, 700, 56, {
             fontFamily: 'Montserrat',
             fontSize: 28,
             letterSpacing: 6,
@@ -776,7 +893,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             fontSize: 56,
             fill: '#FAF7F0',
           }),
-          textItem('¡Feliz Navidad y próspero 2027!', 240, 215, 720, 54, {
+          textItem(`¡Feliz Navidad y próspero ${newYear}!`, 240, 215, 720, 54, {
             fontFamily: 'Caveat',
             fontSize: 48,
             fill: '#F5D07E',
@@ -1000,7 +1117,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             fill: '#F4C44E',
             textEffect: 'neon',
           }),
-          textItem('LEVEL 2026 UNLOCKED', 300, 740, 600, 44, {
+          textItem(`LEVEL ${christmas} UNLOCKED`, 300, 740, 600, 44, {
             fontFamily: 'Montserrat',
             fontSize: 22,
             letterSpacing: 6,
@@ -1159,7 +1276,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             fill: '#142921',
           }),
           svgItem('elegant_divider', 'Línea dorada', 430, 580, 340, 45),
-          textItem('2026', 480, 650, 240, 44, {
+          textItem(String(christmas), 480, 650, 240, 44, {
             fontFamily: 'Montserrat',
             fontSize: 22,
             letterSpacing: 10,
@@ -1449,7 +1566,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             align: 'left',
             lineHeight: 1.45,
           }),
-          textItem('CON TODO NUESTRO CARIÑO · 2026', 545, 650, 500, 34, {
+          textItem(`CON TODO NUESTRO CARIÑO · ${christmas}`, 545, 650, 500, 34, {
             fontFamily: 'Montserrat',
             fontSize: 15,
             letterSpacing: 4,
@@ -1715,9 +1832,9 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
   // 35. BRINDIS AÑO NUEVO CHAMPÁN
   {
     id: 'tpl_feliz_ano_champan',
-    name: 'Brindis de Año Nuevo 2026',
-    nameEu: 'Urte Berri On 2026',
-    nameEn: 'Champagne New Year 2026',
+    name: `Brindis de Año Nuevo ${newYear}`,
+    nameEu: `Urte Berri On ${newYear}`,
+    nameEn: `Champagne New Year ${newYear}`,
     category: 'minimalista',
     categoryLabel: 'Minimalista',
     accentColor: '#DFC075',
@@ -1725,7 +1842,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
     featured: true,
     build: () =>
       makeDoc(
-        'Brindis de Año Nuevo 2026',
+        `Brindis de Año Nuevo ${newYear}`,
         { kind: 'radial', color: '#242C38', color2: '#0D1016', angle: 135, texture: 'stars', textureOpacity: 0.45 },
         [
           svgItem('frame_gold_deco', 'Marco champán', 36, 36, 1128, 828),
@@ -1735,7 +1852,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
             letterSpacing: 10,
             fill: '#DFC075',
           }),
-          textItem('2026', 180, 240, 840, 210, {
+          textItem(String(newYear), 180, 240, 840, 210, {
             fontFamily: 'Bodoni Moda',
             fontSize: 185,
             fill: '#F9E7B4',
@@ -1752,7 +1869,7 @@ export const TEMPLATES_CATALOG: TemplateDefinition[] = [
           svgItem('star_bethlehem', 'Destello superior', 555, 86, 90, 90, {
             animation: { ...createDefaultAnimation(), type: 'sparkleTwinkle', duration: 2.2, intensity: 0.9 },
           }),
-          svgItem('acc_wax_seal_gold', 'Sello 2026', 545, 675, 110, 110),
+          svgItem('acc_wax_seal_gold', `Sello ${newYear}`, 545, 675, 110, 110),
         ],
         { goldParticles: 0.72, bokehLights: 0.55 }
       ),

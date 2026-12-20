@@ -255,7 +255,9 @@ export interface SurpriseGiftConfig {
 
 export type WorkshopMode = 'standard' | 'tree' | 'snowman' | 'snowglobe' | 'surprise' | 'crafts';
 
-export interface ProjectDocument {
+export interface ProjectDocument extends CardPage {
+  otherPages?: CardPage[];
+  pageIndex?: number;
   version: '1.0.0';
   id: string;
   name: string;
@@ -263,17 +265,23 @@ export interface ProjectDocument {
   updatedAt: number;
   width: number;
   height: number;
+  audio: AudioTrackConfig;
+}
+
+// The active page lives at the root for compatibility with single-page projects.
+// The size and soundtrack belong to the whole card.
+export interface CardPage {
   duration: 3 | 5 | 10 | 15 | 30;
   background: DocumentBackground;
   items: CanvasItem[];
   effects: EnvironmentEffects;
-  audio: AudioTrackConfig;
   workshopMode: WorkshopMode;
   snowglobe: SnowglobeConfig;
   surpriseGift: SurpriseGiftConfig;
 }
 
 export interface StoredProjectMeta {
+  pageCount: number;
   id: string;
   name: string;
   updatedAt: number;

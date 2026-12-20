@@ -163,3 +163,50 @@ button:not(:disabled), select {cursor: pointer}
   .home-head nav button {font-size: 12px}
   .banner-actions button {padding: 0 7px; font-size: 12px}
 }
+
+.winter-banner {position:relative; isolation:isolate}
+.winter-banner h1 {font-size:clamp(43px,3.8vw,64px)}
+.winter-banner em {display:inline-block; font:400 1.77em/.99 'Great Vibes', cursive; letter-spacing:0; transform:rotate(-4deg); margin: .14em 0 -.03em}
+.winter-banner p {margin:12px 0 22px}
+.snowfall {position:absolute; inset:0; pointer-events:none; z-index:-1; background-image:radial-gradient(circle,#fff 1px, transparent 2px),radial-gradient(circle,#fff9 1.5px, transparent 3px); background-size:171px 144px, 247px 234px; opacity:.65; animation:fall 18s linear infinite}
+@keyframes fall {to {background-position:171px 432px, -247px 468px}}
+@media (prefers-reduced-motion:reduce) {.snowfall {animation:none}}
+.welcome .new-design {float:right; margin:0 0 0 18px; height:42px; padding:0 17px; font-size:14px; font-weight:650; color:#fff; background:var(--berry); border-radius:11px}
+.new-design + .home-gallery .gallery-heading {justify-content:start}
+.new-design + .home-gallery .home-search {margin-left:auto}
+.home-filters {clear:both}
+.home-search input::-webkit-search-cancel-button {display:none}
+.home-filters .album-btn:not([aria-pressed=true]) {color:var(--ink); background:color-mix(in srgb,#ffce72 23%,var(--surface)); border-color:#d9972c4d}
+.theme-elegant .home-head nav button:is(:hover,[aria-current]) {color:#ffd69c}
+.card-library .card-peek,.inside-badge {position:absolute; border-radius:30px; gap:5px; font-size:12px; font-weight:700; align-items:center; box-shadow:0 2px 6px #0001}
+.card-library .card-peek {bottom:45px; right:12px; padding:8px 13px; background:#fff; color:#123e34; transition:opacity .15s,transform .15s}
+.inside-badge {display:flex; top:12px; left:12px; background:#0f302ddb; padding:6px 10px; color:white}
+@media (hover:hover) {
+  .card-library article:not(:hover,:focus-within) .card-peek {opacity:0; transform:translateY(4px)}
+  .card-library .card-peek:hover {background:#fff1cf}
+}
+.recent-section {margin-top:32px}
+.recent-section .gallery-heading {flex-direction:row;align-items:center}
+.recent-section .gallery-heading button {font-size:14px; font-weight:650}
+.recent-row {display:flex; gap:16px; overflow-x:auto; padding:16px 2px 5px}
+.recent-row button {background:var(--surface); width:clamp(215px,22%,275px); flex:none; border:1px solid var(--line); padding:10px; border-radius:14px; justify-content:start; text-align:left; gap:13px}
+.recent-row button:hover {border-color:var(--pine)}
+.recent-row img {width:76px; height:57px; object-fit:contain; background:var(--paper); border-radius:6px}
+.recent-row span {min-width:0}
+.recent-row strong {display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-size:15px}
+.recent-row small {color:var(--muted); font-size:12px}
+@media(max-width:760px) {
+  .winter-banner h1 {font-size:clamp(29px,8.35vw,41px)}
+  .winter-banner p {max-width:290px; margin:4px 0 14px}
+  .winter-banner {padding:23px 5.3% 118px}
+  .welcome .new-design {height:30px; font-size:12px; margin:0 0 12px 10px; padding-inline:8px}
+  .new-design + .home-gallery .gallery-heading {display:block}
+  .new-design + .home-gallery .home-title {font-size:20px; margin-bottom:13px}
+  .new-design + .home-gallery .home-search {clear:both}
+  .recent-section .gallery-heading button {font-size:12px; gap:4px}
+  .recent-section .home-title {font-size:21px}
+  .recent-row {gap:10px; padding-top:12px}
+  .card-library .card-peek {padding:0; width:30px; height:30px; bottom:31px; right:6px}
+  .card-peek span {display:none}
+  .inside-badge {font-size:10px; padding:4px 7px; top:7px; left:6px}
+}

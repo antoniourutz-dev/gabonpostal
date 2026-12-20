@@ -1,7 +1,15 @@
+import { PageStrip } from './components/PageStrip';
+import { DesignBar, isLight } from './components/DesignTools';
+import { editPages, applyTemplate, type PageAction } from './engine/pages';
+import { studioCopy } from './i18n/studio';
+import { Player } from './components/Player';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Crown,
-  Download,
+  Image as ImageIcon,
+  Type,
+  Brush,
+  Star,
+  Download, Share2,
   Eye,
   FolderOpen,
   Smile,
@@ -21,6 +29,7 @@ import {
 import {
   createDefaultAnimation,
   createEmptyDocument,
+  type CanvasItem,
   type ActiveCanvasMode,
   type EditorToolTab,
   type Language,
@@ -63,6 +72,8 @@ import {
   type QuickMagicAction,
 } from './engine/magicComposer';
 import {
+  blobToDataUrl,
+  saveBinaryBlob,
   deleteProjectFromDb,
   duplicateProjectInDb,
   listStoredProjects,
@@ -77,8 +88,9 @@ import { downloadBlob } from './export/exportEngine';
 import { audioEngine } from './audio/audioEngine';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import type { BrushSettings } from './components/CanvasStage';
-import { ExportModal, PreviewModal, ProjectsModal } from './components/Modals';
+import { ExportModal, ProjectsModal } from './components/Modals';
 
+const ShareCard = lazy(() => import('./components/ShareCard').then(module => ({ default: module.ShareCard })));
 const CanvasStage = lazy(() => import('./components/CanvasStage').then(module => ({ default: module.CanvasStage })));
 const LeftToolPanel = lazy(() => import('./components/LeftToolPanel').then(module => ({ default: module.LeftToolPanel })));
 const RightInspector = lazy(() => import('./components/RightInspector').then(module => ({ default: module.RightInspector })));
@@ -150,10 +162,18 @@ export default function App() {
 
   const [savedProjects, setSavedProjects] = useState<StoredProjectMeta[]>([]);
   const [showPreview, setShowPreview] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
 
   const t = TRANSLATIONS[lang];
+  const l = studioCopy[lang];
+  const clipboard = useRef<CanvasItem[]>([]);
+  const [pageVersion, setPageVersion] = useState(0);
+  const [photoError, setPhotoError] = useState(false);
+  const [draggingPhoto, setDraggingPhoto] = useState(false);
+  const activePage = useRef('');
+  activePage.current = [view, doc.id, doc.pageIndex ?? 0, pageVersion].join(':');
 
   // Apply Elegant vs Magic visual theme class on root html element
   useEffect(() => {
@@ -176,6 +196,18 @@ export default function App() {
   }, [refreshProjects]);
 
   const { status, save } = useLocalDraft(doc, view === 'editor' && !showProjects, refreshProjects);
+
+  useEffect(() => {
+    const mobile = matchMedia('(max-width: 1023px)');
+    function adjust() {
+      if (mobile.matches) {
+        setLeftDrawerOpen(false);
+        setRightInspectorOpen(false);
+      }
+    }
+    mobile.addEventListener('change', adjust);
+    return () => mobile.removeEventListener('change', adjust);
+  }, []);
 
   // Common Animation Clock loop
   const playStartRef = useRef<number>(0);
@@ -225,6 +257,9 @@ export default function App() {
 
   const loadNewDocument = useCallback((newDoc: ProjectDocument, initialTab?: EditorToolTab, initialMode?: ActiveCanvasMode) => {
     setHistory(createHistory(newDoc));
+    setPhotoError(false);
+    setDraggingPhoto(false);
+    clipboard.current = [];
     setShowGrid(false);
     setBottomPanelOpen(false);
     setRightInspectorOpen(window.innerWidth >= 1200);
@@ -246,6 +281,25 @@ export default function App() {
     setView('editor');
   }, []);
 
+  function resetPage() {
+    setTimeSec(0);
+    setShakeBoost(0);
+    setActiveMode('select');
+    setIsPlaying(false);
+    setSelectedIds([]);
+    setPageVersion(v => v + 1);
+    if (window.innerWidth < 1024) {
+      setLeftDrawerOpen(false);
+      setRightInspectorOpen(false);
+    }
+  }
+
+  function changePage(action: PageAction) {
+    if (action === (doc.pageIndex ?? 0)) return;
+    updateDoc(prev => editPages(prev, action), typeof action !== 'number');
+    resetPage();
+  }
+
   const goHome = async () => {
     setIsPlaying(false);
     if (await save()) {
@@ -259,11 +313,15 @@ export default function App() {
   }, [save, doc.audio.sfxEnabled]);
 
   const handleUndo = useCallback(() => {
+    setIsPlaying(false);
+    setTimeSec(0);
     setHistory((h) => undoHistory(h));
     setSelectedIds([]);
   }, []);
 
   const handleRedo = useCallback(() => {
+    setIsPlaying(false);
+    setTimeSec(0);
     setHistory((h) => redoHistory(h));
     setSelectedIds([]);
   }, []);
@@ -298,12 +356,42 @@ export default function App() {
 
   // Global keyboard shortcuts inside Editor (including arrow nudging & 0 fit zoom)
   useEffect(() => {
-    if (view !== 'editor' || showPreview || showExport || showProjects) return;
+    if (view !== 'editor' || showPreview || showExport || showProjects || showShare) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || e.isComposing) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && (key === 'c' || key === 'x') && selectedIds.length) {
+        e.preventDefault();
+        clipboard.current = doc.items.filter(item => selectedIds.includes(item.id) && (key !== 'x' || !item.locked));
+        if (key === 'x') handleDeleteSelected();
+      } else if (mod && key === 'v' && clipboard.current.length) {
+        e.preventDefault();
+        const source = clipboard.current;
+        const clones = duplicateSelectedItems(source, source.map(item => item.id));
+        const items = clones.items.slice(source.length).map((item, i) => ({
+          ...item, name: source[i].name,
+          x: doc.items.includes(source[i]) ? item.x : source[i].x, y: doc.items.includes(source[i]) ? item.y : source[i].y,
+        }));
+        clipboard.current = items;
+        updateDoc(prev => ({ ...prev, items: [...prev.items, ...items] }));
+        setSelectedIds(clones.newIds);
+        setActiveMode('select');
+      } else if (mod && key === 'a') {
+        e.preventDefault();
+        setActiveMode('select');
+        setSelectedIds(doc.items.filter(item => item.visible && !item.locked).map(item => item.id));
+      } else if (mod && key === 'g' && selectedIds.length) {
+        e.preventDefault();
+        const fn = e.shiftKey ? ungroupSelectedItems : groupSelectedItems;
+        updateDoc(prev => ({ ...prev, items: fn(prev.items, selectedIds) }));
+      } else if (key === 'escape') {
+        setActiveMode('select');
+        setSelectedIds([]);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
@@ -347,7 +435,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    view, showPreview, showExport, showProjects,
+    view, showPreview, showExport, showProjects, showShare, doc.items,
     handleUndo,
     handleRedo,
     handleDuplicate,
@@ -404,13 +492,14 @@ export default function App() {
   };
 
   const handleAddText = (preset?: Partial<TextItem>) => {
-    const w = preset?.width || 620;
+    const greeting = { es: '¡Feliz Navidad!', eu: 'Gabon zoriontsuak!', en: 'Merry Christmas!' }[lang];
+    const w = preset?.width || Math.min(620, doc.width * 0.9);
     const h = preset?.height || 100;
     const item: TextItem = {
       id: `txt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      name: (preset?.text || 'Dedicatoria').slice(0, 22),
+      name: (preset?.text || greeting).slice(0, 22),
       type: 'text',
-      text: '¡Feliz Navidad!',
+      text: greeting,
       x: preset?.x ?? Math.round((doc.width - w) / 2),
       y: preset?.y ?? Math.round((doc.height - h) / 2),
       width: w,
@@ -425,7 +514,7 @@ export default function App() {
       fontSize: 64,
       fontWeight: '700',
       fontStyle: 'normal',
-      fill: '#FAF7F0',
+      fill: isLight(doc.background.color) ? '#0E392F' : '#FAF7F0',
       align: 'center',
       letterSpacing: 1,
       lineHeight: 1.2,
@@ -444,7 +533,43 @@ export default function App() {
     audioEngine.playUiSfx('click', doc.audio.sfxEnabled);
   };
 
-  const handleAddPhoto = (assetKey: string, dataUrl: string, mask: PhotoMaskType, name = 'Fotografía') => {
+  const importPhoto = async (file: File, mask: PhotoMaskType = 'none', replaceId?: string) => {
+    const target = activePage.current;
+    setPhotoError(false);
+    try {
+      const dataUrl = await blobToDataUrl(file);
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      if (target !== activePage.current) return;
+      const assetKey = await saveBinaryBlob(file, file.name);
+      if (target !== activePage.current) return;
+      const name = file.name.replace(/\.[^.]+$/, '') || t.tabPhotos;
+      if (replaceId) {
+        updateDoc(prev => ({ ...prev, items: prev.items.map(item =>
+          item.type === 'photo' && item.id === replaceId && !item.locked
+            ? { ...item, assetKey, dataUrl, name, cropZoom: 1, cropX: 0, cropY: 0 } : item) }));
+        if (window.innerWidth < 1024) setLeftDrawerOpen(false);
+      } else handleAddPhoto(assetKey, dataUrl, mask, name);
+    } catch {
+      if (target === activePage.current) setPhotoError(true);
+    }
+  };
+
+  useEffect(() => {
+    if (view !== 'editor') return;
+    function pasteImage(event: ClipboardEvent) {
+      if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, [contenteditable]')) return;
+      const photo = event.clipboardData?.files[0];
+      if (!photo?.type.startsWith('image/')) return;
+      event.preventDefault();
+      void importPhoto(photo);
+    }
+    window.addEventListener('paste', pasteImage);
+    return () => window.removeEventListener('paste', pasteImage);
+  }, [view, doc, selectedIds, kids, lang]);
+
+  const handleAddPhoto = (assetKey: string, dataUrl: string, mask: PhotoMaskType, name: string) => {
     const elf = doc.items.find(item => item.type === 'svg' && item.assetId === 'char_face_elf_frame' && !item.facePhotoKey);
     if (elf && !doc.items.some(item => item.type === 'shape' && item.photoSlot)) {
       updateDoc(prev => ({ ...prev, items: prev.items.map(it => it.id === elf.id ? { ...it, facePhotoKey: dataUrl } : it) }));
@@ -576,19 +701,24 @@ export default function App() {
     }
   };
 
+  const openProject = async (id: string) => {
+    const loaded = await loadProjectFromDb(id);
+    if (loaded) {
+      loadNewDocument(loaded, 'templates');
+      setShowProjects(false);
+    } else {
+      await refreshProjects();
+      setShowProjects(true);
+    }
+  };
+
   const projectManager = showProjects && (
     <ProjectsModal
       lang={lang}
       projects={savedProjects}
       currentProjectId={view === 'editor' ? doc.id : ''}
       onClose={() => setShowProjects(false)}
-      onOpenProject={async id => {
-        const loaded = await loadProjectFromDb(id);
-        if (loaded) {
-          loadNewDocument(loaded);
-          setShowProjects(false);
-        }
-      }}
+      onOpenProject={openProject}
       onDuplicateProject={async id => {
         await duplicateProjectInDb(id);
         await refreshProjects();
@@ -625,9 +755,10 @@ export default function App() {
           onChangeLang={setLang}
           onChangeTheme={setTheme}
           savedProjects={savedProjects}
-          onCreateBlank={() => {
+          onOpenProject={openProject}
+          onCreateBlank={(width, height, color) => {
             const blank = createEmptyDocument({ name: { es: 'Mi postal', en: 'My card', eu: 'Nire postala' }[lang] });
-            loadNewDocument({ ...blank, effects: { ...blank.effects, snow: 0, bokehLights: 0, goldParticles: 0 } }, 'backgrounds');
+            loadNewDocument({ ...blank, width, height, background: { ...blank.background, kind: 'solid', color, texture: 'none' }, effects: { ...blank.effects, snow: 0, bokehLights: 0, goldParticles: 0 } }, 'backgrounds');
           }}
           onStartFreeDraw={() =>
             loadNewDocument(
@@ -646,7 +777,7 @@ export default function App() {
             loadNewDocument(photoTpl.build(lang), 'photos');
           }}
           onOpenProjects={() => setShowProjects(true)}
-          onSelectTemplate={(tpl, easy) => { setKids(!!easy); loadNewDocument(tpl.build(lang), tpl.category === 'fotografica' ? 'photos' : 'elements'); }}
+          onSelectTemplate={(tpl, easy, design) => { setKids(!!easy); loadNewDocument(design ?? tpl.build(lang), tpl.category === 'fotografica' ? 'photos' : 'templates'); }}
         />
         {projectManager}
       </>
@@ -659,6 +790,20 @@ export default function App() {
       className="studio h-dvh w-full overflow-hidden flex flex-col" data-kids={kids}
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
       data-testid="studio-editor"
+      onDragOver={e => {
+        if (!e.dataTransfer.types.includes('Files') || document.querySelector('dialog[open]')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDraggingPhoto(true);
+      }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingPhoto(false); }}
+      onDrop={e => {
+        if (!e.dataTransfer.types.includes('Files') || document.querySelector('dialog[open]')) return;
+        e.preventDefault();
+        setDraggingPhoto(false);
+        const photo = e.dataTransfer.files[0];
+        if (photo) void importPhoto(photo);
+      }}
     >
       <header className="studio-bar">
         <button onClick={goHome} aria-label={t.home} title={t.home} className="studio-home">
@@ -675,9 +820,9 @@ export default function App() {
         <span className="bar-divider" />
         <button onClick={handleUndo} disabled={!history.past.length} aria-label={t.undo} title={t.undo + ' (Ctrl+Z)'}><Undo2 /></button>
         <button onClick={handleRedo} disabled={!history.future.length} aria-label={t.redo} title={t.redo + ' (Ctrl+Y)'}><Redo2 /></button>
-        <button onClick={handleManualSave} aria-label={t.save} title={t.save + ' (Ctrl+S)'} className="bar-save">
+        <button onClick={handleManualSave} aria-label={t.save} title={(status === 'saved' ? l.saved : t.save) + ' (Ctrl+S)'} className="bar-save">
           {status === 'saved' ? <CheckCheck /> : <Save />}
-          <span>{status === 'saved' ? t.saved : t.save}</span>
+          <span>{status === 'saved' ? t.saved : status === 'pending' ? l.saving : t.save}</span>
         </button>
         <div className="bar-spacer" />
         <button className="bar-mode" aria-pressed={kids} title={modeLabel} aria-label={modeLabel} onClick={() => {
@@ -700,10 +845,15 @@ export default function App() {
         </>}
         <button aria-label={t.preview} title={t.preview} className="bar-preview"
           onClick={() => { setIsPlaying(false); setShowPreview(true); }}><Eye /><span>{t.preview}</span></button>
-        <button className="bar-export" onClick={() => { setIsPlaying(false); setShowExport(true); }}>
-          <Download />{t.export}
+        {!kids && <button className="share-action" title={t.exportShare} aria-label={t.exportShare}
+          onClick={() => { setIsPlaying(false); setShowShare(true); }}><Share2 /><span>{t.exportShare}</span></button>}
+        <button className="bar-export" aria-label={t.export} title={t.export} onClick={() => { setIsPlaying(false); setShowExport(true); }}>
+          <Download /><span>{t.export}</span>
         </button>
       </header>
+      {photoError && <div role="alert" className="draft-error">
+        {l.photoError}<button onClick={() => setPhotoError(false)}>{l.close}</button>
+      </div>}
       {status === 'error' && <div role="alert" className="draft-error">
         {{ es: 'No se pudo guardar en este dispositivo. Descarga una copia antes de salir.',
           eu: 'Ezin izan da gorde. Deskargatu kopia bat irten aurretik.',
@@ -742,13 +892,23 @@ export default function App() {
           brush={brush}
           onChangeBrush={(patch) => setBrush((b) => ({ ...b, ...patch }))}
           selectedIds={selectedIds}
-          onApplyTemplate={async (tpl: TemplateDefinition) => {
-            if (await save()) loadNewDocument(tpl.build(lang), tpl.category === 'fotografica' ? 'photos' : 'templates');
+          onApplyTemplate={async (tpl: TemplateDefinition, action) => {
+            const design = tpl.build(lang);
+            if (action === 'file') {
+              if (await save()) loadNewDocument(design, tpl.category === 'fotografica' ? 'photos' : 'templates');
+              return;
+            }
+            updateDoc(prev => applyTemplate(prev, design, action === 'replace'));
+            resetPage();
+            if (tpl.category === 'fotografica') {
+              setActiveTab('photos');
+              setLeftDrawerOpen(true);
+            }
           }}
           onUpdateDocument={(u) => updateDoc(u, true)}
           onAddSvgAsset={handleAddSvgAsset}
           onAddText={handleAddText}
-          onAddPhoto={handleAddPhoto}
+          onAddPhoto={importPhoto}
           onAddCollage={handleAddCollage}
           onLaunchWorkshop={handleLaunchWorkshop}
           onQuickMagic={handleQuickMagic}
@@ -758,10 +918,17 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
         />}
 
+        <div className="studio-center">
+        {draggingPhoto && <div className="photo-target"><ImageIcon />{t.uploadPhoto}</div>}
+        {!kids && <DesignBar lang={lang} doc={doc} update={updateDoc} mode={activeMode} onMode={setActiveMode}
+          selectedIds={selectedIds} onText={() => handleAddText()} onInspect={() => {
+            setRightInspectorOpen(true);
+            if (window.innerWidth < 1024) setLeftDrawerOpen(false);
+          }} />}
         <CanvasStage
-          workspaceRef={workspace}
+          workspaceRef={workspace} lang={lang}
           kids={kids}
-          key={doc.id}
+          key={[doc.id, doc.pageIndex ?? 0, pageVersion].join(':')}
           doc={doc}
           selectedIds={selectedIds}
           onSelectIds={setSelectedIds}
@@ -812,7 +979,7 @@ export default function App() {
             updateDoc((prev) => ({
               ...prev,
               items: prev.items.map((it) => {
-                if (!set.has(it.id)) return it;
+                if (!set.has(it.id) || it.locked) return it;
                 if (it.type === 'svg') {
                   return axis === 'x' ? { ...it, flipX: !it.flipX } : { ...it, flipY: !it.flipY };
                 }
@@ -846,21 +1013,11 @@ export default function App() {
               setLeftDrawerOpen(true);
               setBrush((b) => ({ ...b, magicBrush: 'garland' }));
               setActiveMode((m) => (m === 'magic' ? 'select' : 'magic'));
-            } else if (action === 'snow') {
-              updateDoc((prev) => ({
-                ...prev,
-                effects: { ...prev.effects, snow: prev.effects.snow > 0 ? 0 : 0.65 },
-              }));
-              audioEngine.playUiSfx('snow', doc.audio.sfxEnabled);
-            } else if (action === 'greeting') {
-              handleAddText({
-                text: lang === 'eu' ? 'Gabon Zoriontsuak!' : lang === 'en' ? 'Merry Christmas!' : '¡Feliz Navidad!',
-                fontFamily: 'Great Vibes',
-                fontSize: 82,
-                fill: '#F7D070',
-                textEffect: 'gold',
-                y: 120,
-              });
+            } else if (action === 'photos') {
+              setActiveTab('photos');
+              setActiveMode('select');
+              setLeftDrawerOpen(true);
+              if (window.innerWidth < 1024) setRightInspectorOpen(false);
             } else if (action === 'magic') {
               handleQuickMagic('surprise');
             }
@@ -871,6 +1028,9 @@ export default function App() {
             openGiftPreview: t.openGiftPreview,
           }}
         />
+
+        {(!kids || !!doc.otherPages?.length) && <PageStrip simple={kids} doc={doc} lang={lang} onChange={changePage} />}
+        </div>
 
         {!kids && <RightInspector
           lang={lang}
@@ -942,123 +1102,39 @@ export default function App() {
           updateDoc((prev) => ({ ...prev, items: moveItemLayer(prev.items, id, dir) }))
         }
         onDeleteLayer={(id) => {
-          updateDoc((prev) => ({ ...prev, items: prev.items.filter((it) => it.id !== id) }));
+          updateDoc((prev) => ({ ...prev, items: prev.items.filter((it) => it.locked || it.id !== id) }));
           setSelectedIds((prev) => prev.filter((x) => x !== id));
         }}
       />
 
-      {/* MOBILE THUMB-ZONE BOTTOM STUDIO BAR (< 768px; 52px top + 56px bottom = 108px / 844px = 12.8% <= 15% cap) */}
-      <nav
-        aria-label="Barra móvil del estudio"
-        data-testid="mobile-studio-bar"
-        className="md:hidden h-[56px] shrink-0 border-t grid grid-cols-5 z-40"
-        style={{ backgroundColor: 'var(--bg-rail)', borderColor: 'var(--border-subtle)', color: 'var(--text-on-dark)' }}
-      >
-        <button
-          type="button"
+      <nav className="mobile-tools" aria-label="Gabon Studio" data-testid="mobile-studio-bar">
+        <button aria-pressed={rightInspectorOpen} onClick={() => {
+          setLeftDrawerOpen(false);
+          setRightInspectorOpen(v => !v);
+        }}><SlidersHorizontal />{{ es: 'Ajustes', eu: 'Ezarpenak', en: 'Settings' }[lang]}</button>
+        {([
+          ['templates', LayoutGrid, t.tabTemplates], ['text', Type, t.tabText], ['photos', ImageIcon, t.tabPhotos],
+          ['elements', Star, t.tabElements], ['draw', Brush, t.tabDraw], ['characters', UserRound, t.tabCharacters],
+          ['animate', Play, t.tabAnimate],
+        ] as const).map(([tab, Icon, label]) => <button key={tab} aria-pressed={leftDrawerOpen && activeTab === tab}
           onClick={() => {
             setRightInspectorOpen(false);
-            setActiveMode('select');
-            if (leftDrawerOpen && activeTab !== 'characters' && activeTab !== 'animate' && !(activeTab === 'elements' && elemCategoryPreset === 'accessories')) {
-              setLeftDrawerOpen(false);
-            } else {
-              setActiveTab('templates');
-              setLeftDrawerOpen(true);
-            }
-          }}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            leftDrawerOpen && activeTab !== 'characters' && activeTab !== 'animate' && !(activeTab === 'elements' && elemCategoryPreset === 'accessories')
-              ? 'text-[#DFC075] font-semibold'
-              : 'text-[#D6E0DC]'
-          }`}
-        >
-          <LayoutGrid className="w-4 h-4" />
-          <span>Taller</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setRightInspectorOpen(false);
-            setActiveMode('select');
-            if (leftDrawerOpen && activeTab === 'characters') {
-              setLeftDrawerOpen(false);
-            } else {
-              setActiveTab('characters');
-              setLeftDrawerOpen(true);
-            }
-          }}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            leftDrawerOpen && activeTab === 'characters' ? 'text-[#DFC075] font-semibold' : 'text-[#D6E0DC]'
-          }`}
-        >
-          <UserRound className="w-4 h-4" />
-          <span>Personajes</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setRightInspectorOpen(false);
-            setActiveMode('select');
-            if (leftDrawerOpen && activeTab === 'elements' && elemCategoryPreset === 'accessories') {
-              setLeftDrawerOpen(false);
-            } else {
-              setActiveTab('elements');
-              setElemCategoryPreset('accessories');
-              setLeftDrawerOpen(true);
-            }
-          }}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            leftDrawerOpen && activeTab === 'elements' && elemCategoryPreset === 'accessories'
-              ? 'text-[#DFC075] font-semibold'
-              : 'text-[#D6E0DC]'
-          }`}
-        >
-          <Crown className="w-4 h-4" />
-          <span>Accesorios</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setRightInspectorOpen(false);
-            setActiveMode('select');
-            if (leftDrawerOpen && activeTab === 'animate') {
-              setLeftDrawerOpen(false);
-            } else {
-              setActiveTab('animate');
-              setLeftDrawerOpen(true);
-            }
-          }}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            leftDrawerOpen && activeTab === 'animate' ? 'text-[#DFC075] font-semibold' : 'text-[#D6E0DC]'
-          }`}
-        >
-          <Play className="w-4 h-4" />
-          <span>Animar</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setLeftDrawerOpen(false);
-            setRightInspectorOpen((v) => !v);
-          }}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            rightInspectorOpen ? 'text-[#DFC075] font-semibold' : 'text-[#D6E0DC]'
-          }`}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span>Ajustes</span>
-        </button>
+            setActiveMode(tab === 'draw' ? 'draw' : 'select');
+            setLeftDrawerOpen(!leftDrawerOpen || activeTab !== tab);
+            setActiveTab(tab);
+          }}><Icon />{label}</button>)}
       </nav>
       </>}
 
       </Suspense>
 
       {/* MODALS */}
-      {showPreview && <PreviewModal doc={doc} onClose={() => setShowPreview(false)} />}
+      {showPreview && <Player lang={lang} doc={doc} onClose={() => setShowPreview(false)} />}
+      {showShare && <Suspense fallback={<div role="status">{l.loading}</div>}>
+        <ShareCard lang={lang} doc={doc} onClose={() => setShowShare(false)} onDownload={() => {
+          setShowShare(false); setShowExport(true);
+        }} />
+      </Suspense>}
       {showExport && <ExportModal lang={lang} doc={doc} onClose={() => setShowExport(false)} />}
       {projectManager}
     </div>

@@ -1,3 +1,4 @@
+import { pagesOf } from '../engine/pages';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sharedImageCache } from '../engine/renderer';
 import { generateProjectThumbnail } from '../export/exportEngine';
@@ -17,8 +18,9 @@ export function useLocalDraft(doc: ProjectDocument, editing: boolean, refresh: (
     const snapshot = current.current;
     queued.current = queued.current.then(async () => {
       try {
-        await sharedImageCache.preloadDocument(snapshot);
-        await saveProjectToDb(snapshot, generateProjectThumbnail(snapshot));
+        const cover = pagesOf(snapshot)[0];
+        await sharedImageCache.preloadDocument(cover);
+        await saveProjectToDb(snapshot, generateProjectThumbnail(cover));
         if (snapshot === current.current) setStatus('saved');
         await refresh();
         return true;

@@ -1,3 +1,4 @@
+import { assemble, pagesOf } from '../engine/pages';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { ProjectDocument, StoredProjectMeta } from '../types/document';
 
@@ -72,17 +73,17 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
 export async function saveProjectToDb(doc: ProjectDocument, thumbnailDataUrl: string): Promise<void> {
   const db = await getDb();
   // Strip transient hydrated photo dataUrls if backed by IndexedDB binary blob keys
-  const cleanDoc: ProjectDocument = {
-    ...doc,
+  const cleanDoc = assemble(pagesOf(doc).map(page => ({
+    ...page,
     updatedAt: Date.now(),
-    items: doc.items.map((item) => {
+    items: page.items.map((item) => {
       if (item.type === 'photo' && item.assetKey.startsWith('blob_')) {
         const { dataUrl: _drop, ...rest } = item;
         return rest;
       }
       return item;
     }),
-  };
+  })), doc.pageIndex ?? 0);
   await db.put('projects', { doc: cleanDoc, thumbnailDataUrl });
 }
 
@@ -94,8 +95,9 @@ export async function loadProjectFromDb(id: string): Promise<ProjectDocument | n
 }
 
 export async function hydrateDocumentPhotos(doc: ProjectDocument): Promise<ProjectDocument> {
-  const items = await Promise.all(
-    doc.items.map(async (item) => {
+  const pages = await Promise.all(pagesOf(doc).map(async page => ({
+    ...page,
+    items: await Promise.all(page.items.map(async (item) => {
       if (item.type === 'photo' && item.assetKey.startsWith('blob_') && !item.dataUrl) {
         const blob = await loadBinaryBlob(item.assetKey);
         if (blob) {
@@ -104,9 +106,9 @@ export async function hydrateDocumentPhotos(doc: ProjectDocument): Promise<Proje
         }
       }
       return item;
-    })
-  );
-  return { ...doc, items };
+    })),
+  })));
+  return assemble(pages, doc.pageIndex ?? 0);
 }
 
 export async function listStoredProjects(): Promise<StoredProjectMeta[]> {
@@ -116,6 +118,7 @@ export async function listStoredProjects(): Promise<StoredProjectMeta[]> {
     return all
       .map((r) => ({
         id: r.doc.id,
+        pageCount: (r.doc.otherPages?.length ?? 0) + 1,
         name: r.doc.name,
         updatedAt: r.doc.updatedAt,
         createdAt: r.doc.createdAt,

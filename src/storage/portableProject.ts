@@ -1,3 +1,4 @@
+import { assemble, pagesOf } from '../engine/pages';
 import { deserializeProject } from '../engine/documentOps';
 import { createEmptyDocument, type ProjectDocument } from '../types/document';
 import { blobToDataUrl, hydrateDocumentPhotos, loadBinaryBlob, saveBinaryBlob } from './projectDb';
@@ -31,10 +32,13 @@ export async function importProjectFile(text: string): Promise<ProjectDocument> 
     const key = audio[field];
     if (key?.startsWith('data:')) audio[field] = await storeMedia(key, field);
   }
-  const items = await Promise.all(imported.items.map(async item => {
-    if (item.type !== 'photo' || !item.dataUrl) return item;
-    return { ...item, assetKey: await storeMedia(item.dataUrl, item.name) };
-  }));
+  const pages = await Promise.all(pagesOf(imported).map(async page => ({
+    ...page,
+    items: await Promise.all(page.items.map(async item => {
+      if (item.type !== 'photo' || !item.dataUrl) return item;
+      return { ...item, assetKey: await storeMedia(item.dataUrl, item.name) };
+    })),
+  })));
   const { id, createdAt, updatedAt } = createEmptyDocument();
-  return hydrateDocumentPhotos({ ...imported, id, createdAt, updatedAt, items, audio });
+  return hydrateDocumentPhotos({ ...assemble(pages, imported.pageIndex ?? 0), id, createdAt, updatedAt, audio });
 }

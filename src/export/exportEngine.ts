@@ -1,3 +1,4 @@
+import { frameAt, pagesOf } from '../engine/pages';
 import type { ProjectDocument } from '../types/document';
 import { renderDocumentToCanvas, sharedImageCache } from '../engine/renderer';
 import { audioEngine } from '../audio/audioEngine';
@@ -62,6 +63,22 @@ export async function exportStaticImage(
   });
 }
 
+export async function exportImageSet(doc: ProjectDocument, options: Parameters<typeof exportStaticImage>[1],
+  signal: AbortSignal, progress: (pct: number) => void) {
+  const { zipSync } = await import('fflate');
+  const pages = pagesOf(doc);
+  const files: Record<string, Uint8Array> = {};
+  for (const [i, page] of pages.entries()) {
+    signal.throwIfAborted();
+    const blob = await exportStaticImage(page, options);
+    files[String(i + 1).padStart(2, '0') + '.' + options.format] = new Uint8Array(await blob.arrayBuffer());
+    progress(Math.round(100 * (i + 1) / pages.length));
+  }
+  signal.throwIfAborted();
+  // PNG and JPEG have already been compressed.
+  return new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' });
+}
+
 export interface PrintSeries {
   field: string;
   messages: string[];
@@ -69,8 +86,11 @@ export interface PrintSeries {
   progress: (percent: number) => void;
 }
 
-export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0, series?: PrintSeries): Promise<Blob> {
-  const [{ jsPDF }] = await Promise.all([import('jspdf'), sharedImageCache.preloadDocument(doc)]);
+export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0, series?: PrintSeries,
+  batch?: Pick<PrintSeries, 'signal' | 'progress'>): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
+  const designs = pagesOf(doc);
+  const job = series ?? batch;
   const canvas = document.createElement('canvas');
   const scale = 2;
   canvas.width = doc.width * scale;
@@ -88,19 +108,30 @@ export async function exportPrintablePdf(doc: ProjectDocument, timeSec = 0, seri
   const ratio = Math.min((pageW - 10) / doc.width, (pageH - 10) / doc.height);
   const drawW = doc.width * ratio;
   const drawH = doc.height * ratio;
-  const pages = series?.messages.length ?? 1;
+  const pages = (series?.messages.length ?? 1) * designs.length;
+  // Share the same embedded JPEG across copies of an unchanged cover or insert.
+  const fixedPages = new Map<number, string>();
   for (let i = 0; i < pages; i++) {
-    series?.signal.throwIfAborted();
+    job?.signal.throwIfAborted();
     if (i) pdf.addPage('a5', orientation);
-    const page = series ? {
-      ...doc,
-      items: doc.items.map(item => item.type === 'text' && item.id === series.field
-        ? { ...item, text: series.messages[i] } : item),
-    } : doc;
-    renderDocumentToCanvas(ctx, page, timeSec, { isPlaying: timeSec > 0 });
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG',
-      (pageW - drawW) / 2, (pageH - drawH) / 2, drawW, drawH, 'card-' + i);
-    series?.progress(Math.round(100 * (i + 1) / pages));
+    const index = i % designs.length;
+    const design = designs[index];
+    const page = series && index === (doc.pageIndex ?? 0) ? {
+      ...design,
+      items: design.items.map(item => item.type === 'text' && item.id === series.field
+        ? { ...item, text: series.messages[Math.floor(i / designs.length)] } : item),
+    } : design;
+    let image = fixedPages.get(index);
+    const fixed = !!series && page === design;
+    if (!image) {
+      await sharedImageCache.preloadDocument(page);
+      renderDocumentToCanvas(ctx, page, timeSec, { isPlaying: timeSec > 0 });
+      image = canvas.toDataURL('image/jpeg', 0.94);
+      if (fixed) fixedPages.set(index, image);
+    }
+    pdf.addImage(image, 'JPEG', (pageW - drawW) / 2, (pageH - drawH) / 2, drawW, drawH,
+      fixed ? 'fixed-' + index : 'card-' + i);
+    job?.progress(Math.round(100 * (i + 1) / pages));
     if (i + 1 < pages) await new Promise(resolve => setTimeout(resolve, 0));
   }
   return pdf.output('blob');
@@ -116,7 +147,8 @@ export async function exportAnimatedGif(
     signal?: AbortSignal;
   }
 ): Promise<Blob> {
-  await sharedImageCache.preloadDocument(doc);
+  const pages = pagesOf(doc);
+  await Promise.all(pages.map(page => sharedImageCache.preloadDocument(page)));
   options.signal?.throwIfAborted();
   const scale = Math.min(1, options.maxWidth / doc.width);
   const w = Math.max(160, Math.round(doc.width * scale));
@@ -160,7 +192,9 @@ export async function exportAnimatedGif(
         }
         try {
           ctx.setTransform(scale, 0, 0, scale, 0, 0);
-          renderDocumentToCanvas(ctx, doc, frameIdx / options.fps, { isPlaying: true });
+          const sec = frameIdx / options.fps;
+          const frame = frameAt(pages, sec);
+          renderDocumentToCanvas(ctx, frame.page, pages.length > 1 ? frame.time : sec, { isPlaying: true });
           const rgba = ctx.getImageData(0, 0, w, h).data;
           worker.postMessage({ type: 'frame', index: frameIdx++, rgba }, [rgba.buffer]);
         } catch (error) {
@@ -201,7 +235,8 @@ export async function exportVideoClip(
     );
   }
 
-  await sharedImageCache.preloadDocument(doc);
+  const pages = pagesOf(doc);
+  await Promise.all(pages.map(page => sharedImageCache.preloadDocument(page)));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(doc.width * options.scale);
   canvas.height = Math.round(doc.height * options.scale);
@@ -265,7 +300,8 @@ export async function exportVideoClip(
 
       ctx.save();
       ctx.setTransform(options.scale, 0, 0, options.scale, 0, 0);
-      renderDocumentToCanvas(ctx, doc, Math.min(elapsedSec, options.duration), { isPlaying: true });
+      const frame = frameAt(pages, elapsedSec);
+      renderDocumentToCanvas(ctx, frame.page, pages.length > 1 ? frame.time : elapsedSec, { isPlaying: true });
       ctx.restore();
 
       if (elapsedSec >= options.duration) {
